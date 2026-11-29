@@ -1,0 +1,17 @@
+# Build outputs and IDE local files
+**/target/
+.m2-cache/
+**/node_modules/
+web/dist/
+.idea/
+*.iml
+.vscode/
+# Local credentials and logs
+.env
+.env.*
+!.env.example
+application-local.yml
+application-local.yaml
+*.log
+# Word temporary lock files
+~$*
