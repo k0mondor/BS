@@ -1,9 +1,9 @@
 # 企业审批系统
 
-课程项目，当前处于后端框架搭建阶段。
+课程项目，当前已搭建前后端基础框架。
 
 - `backend/`：Java 21、Spring Boot、Maven 六模块工程。
-- `web/`：仅目录与空文件占位，尚未初始化前端依赖或页面。
+- `web/`：React、TypeScript、Vite 基础工程，尚未实现业务页面或引入 UI 组件库。
 - `docs/`：设计、需求决策与开发记录。
 
 首次使用请看 [框架启动与阅读指南](docs/框架启动与阅读指南.md)。
@@ -20,3 +20,14 @@ java -jar approval-bootstrap/target/approval-bootstrap-0.1.0-SNAPSHOT.jar
 
 默认模式不连接数据库。访问 `http://localhost:8080/api/v1/system/status` 检查运行状态。
 连接本机 MySQL 容器的步骤见启动指南。当前没有登录、审批等业务实现。
+
+另开终端启动前端：
+
+```powershell
+cd C:\Users\32349\BS\web
+npm ci
+npm run dev
+```
+
+访问 `http://127.0.0.1:5173`。当前根组件为空，空白页面是预期结果。
+开发 API 代理默认指向 `http://127.0.0.1:8081`，后端使用其他端口时需调整，详见 [前端说明](web/README.md)。
