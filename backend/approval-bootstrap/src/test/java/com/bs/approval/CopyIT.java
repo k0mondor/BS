@@ -50,6 +50,10 @@ class CopyIT {
     @Autowired com.fasterxml.jackson.databind.ObjectMapper json;
     String employee,manager,finance,leader,admin;
     @BeforeEach void reset() {
+        jdbc.update("DELETE FROM approval_vote");
+        jdbc.update("DELETE FROM fixed_rule_audit");
+        jdbc.update("DELETE FROM fixed_rule_group");
+        jdbc.update("UPDATE current_travel_rule SET version_id=1 WHERE id=1");
         jdbc.update("DELETE FROM application_copy_request");
         jdbc.update("UPDATE approval_application SET original_application_id=NULL");
         for(String table:List.of("approval_operation","submission_idempotency","user_notification","business_outbox","approval_history","approval_task","submission_snapshot","application_attachment","business_document","approval_application","department_confirmation_audit","login_session","travel_approver_substitute")) jdbc.update("DELETE FROM "+table);

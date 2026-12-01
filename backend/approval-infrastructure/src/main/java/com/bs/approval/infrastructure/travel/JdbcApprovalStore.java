@@ -22,7 +22,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 @Profile("mysql")
 public class JdbcApprovalStore implements ApprovalStore {
-    private static final String TASK_COLUMNS = "id,application_id,sequence_no,role_code,approver_id,status,version";
+    private static final String TASK_COLUMNS = "id,application_id,sequence_no,role_code,approver_id,status,version,decision_mode,participant_ids";
     private static final String TASK_VIEW = """
             SELECT t.*,a.application_type,a.application_number,a.title,a.status AS application_status,a.version AS application_version
             FROM approval_task t JOIN approval_application a ON a.id=t.application_id
@@ -37,8 +37,8 @@ public class JdbcApprovalStore implements ApprovalStore {
 
     @Override
     public Optional<Task> assignedTask(String taskId, long actorId) {
-        return jdbc.query("SELECT " + TASK_COLUMNS + " FROM approval_task WHERE id=? AND approver_id=?",
-                (rs, row) -> task(rs), taskId, actorId).stream().findFirst();
+        return jdbc.query("SELECT " + TASK_COLUMNS + " FROM approval_task t WHERE id=? AND (approver_id=? OR EXISTS(SELECT 1 FROM approval_vote v WHERE v.task_id=t.id AND v.user_id=?))",
+                (rs, row) -> task(rs), taskId, actorId,actorId).stream().findFirst();
     }
 
     @Override
@@ -54,13 +54,15 @@ public class JdbcApprovalStore implements ApprovalStore {
 
     @Override
     public void lockApprover(Task task) {
-        var people = jdbc.queryForList("SELECT status FROM user_account WHERE id=? FOR SHARE", String.class, task.approverId());
-        var roles = jdbc.queryForList("""
-                SELECT r.role_code FROM user_role ur JOIN `role` r ON r.id=ur.role_id
-                WHERE ur.user_id=? AND r.status='ACTIVE' FOR SHARE
-                """, String.class, task.approverId());
-        if (people.isEmpty() || !"ACTIVE".equals(people.getFirst()) || !roles.contains(task.roleCode())) {
-            throw ApprovalRules.conflict("下一节点审批人已停用或失去岗位授权，请先处理人员配置");
+        for (long member : new java.util.TreeSet<>(task.participants())) {
+            var people=jdbc.queryForList("SELECT status FROM user_account WHERE id=? FOR SHARE",String.class,member);
+            var roles=jdbc.queryForList("""
+                    SELECT r.role_code FROM user_role ur JOIN `role` r ON r.id=ur.role_id
+                    WHERE ur.user_id=? AND r.status='ACTIVE' FOR SHARE
+                    """,String.class,member);
+            if(people.isEmpty() || !"ACTIVE".equals(people.getFirst()) || !roles.contains(task.roleCode())) {
+                throw ApprovalRules.conflict("下一节点审批人已停用或失去岗位授权，请先处理人员配置");
+            }
         }
     }
 
@@ -95,11 +97,16 @@ public class JdbcApprovalStore implements ApprovalStore {
 
     @Override
     public void finishTask(Task task, long actorId, Action action, String comment) {
+        if(!task.participants().contains(actorId)) throw ApprovalRules.conflict("不属于当前审批组");
         String status = action == Action.APPROVE ? "APPROVED" : "REJECTED";
         requireChanged(jdbc.update("""
                 UPDATE approval_task SET status=?,version=version+1,completed_at=UTC_TIMESTAMP(6),comment=?
-                WHERE id=? AND approver_id=? AND status='PENDING' AND version=?
-                """, status, comment, task.id(), actorId, task.version()));
+                WHERE id=? AND status='PENDING' AND version=?
+                """, status, comment, task.id(), task.version()));
+    }
+
+    @Override public void bumpPending(Task task) {
+        requireChanged(jdbc.update("UPDATE approval_task SET version=version+1 WHERE id=? AND status='PENDING' AND version=?",task.id(),task.version()));
     }
 
     @Override
@@ -160,19 +167,17 @@ public class JdbcApprovalStore implements ApprovalStore {
 
     @Override
     public List<TaskView> tasks(long actorId, String box, int offset, int limit) {
-        String filter = switch (box) {
-            case "PENDING" -> " AND t.status='PENDING' AND a.status='IN_REVIEW' ORDER BY t.activated_at DESC,t.id DESC";
-            case "DONE" -> " AND t.status IN ('APPROVED','REJECTED') ORDER BY t.completed_at DESC,t.id DESC";
-            case "CANCELLED" -> " AND t.status='CANCELLED' ORDER BY t.completed_at DESC,t.id DESC";
-            default -> throw new IllegalArgumentException("无效任务分类");
-        };
-        return jdbc.query(TASK_VIEW + " WHERE t.approver_id=?" + filter + " LIMIT ? OFFSET ?",
-                (rs, row) -> view(rs), actorId, limit, offset);
+        String voteStatus=switch(box) { case "PENDING"->"v.status='PENDING'"; case "DONE"->"v.status IN ('APPROVED','REJECTED')"; case "CANCELLED"->"v.status='CANCELLED'"; default->throw new IllegalArgumentException("无效任务分类"); };
+        String singleStatus=switch(box) { case "PENDING"->"t.status='PENDING'"; case "DONE"->"t.status IN ('APPROVED','REJECTED')"; default->"t.status='CANCELLED'"; };
+        String active="PENDING".equals(box)?" AND t.status='PENDING' AND a.status='IN_REVIEW'":"";
+        return jdbc.query(TASK_VIEW+" WHERE ((t.decision_mode='SINGLE' AND t.approver_id=? AND "+singleStatus+") OR EXISTS(SELECT 1 FROM approval_vote v WHERE v.task_id=t.id AND v.user_id=? AND "+voteStatus+"))"+active+
+                " ORDER BY COALESCE(t.completed_at,t.activated_at,t.created_at) DESC,t.id DESC LIMIT ? OFFSET ?",(rs,row)->view(rs),actorId,actorId,limit,offset);
     }
 
     @Override
-    public Optional<TaskView> taskView(String id, long actorId) {
-        return jdbc.query(TASK_VIEW + " WHERE t.id=? AND t.approver_id=?", (rs, row) -> view(rs), id, actorId).stream().findFirst();
+    public Optional<TaskView> taskView(String id,long actorId) {
+        return jdbc.query(TASK_VIEW+" WHERE t.id=? AND (t.approver_id=? OR EXISTS(SELECT 1 FROM approval_vote v WHERE v.task_id=t.id AND v.user_id=?))",
+                (rs,row)->view(rs),id,actorId,actorId).stream().findFirst();
     }
 
     @Override
@@ -209,16 +214,23 @@ public class JdbcApprovalStore implements ApprovalStore {
                 new TravelFailure(TravelFailure.Kind.NOT_FOUND, "通知不存在"));
     }
 
-    private static Task task(ResultSet rs) throws SQLException {
+    private Task task(ResultSet rs) throws SQLException {
         return new Task(rs.getString("id"), rs.getString("application_id"), rs.getInt("sequence_no"),
-                rs.getString("role_code"), rs.getLong("approver_id"), rs.getString("status"), rs.getLong("version"));
+                rs.getString("role_code"), rs.getLong("approver_id"), rs.getString("status"), rs.getLong("version"),
+                rs.getString("decision_mode"),participants(rs));
+    }
+
+    private java.util.Set<Long> participants(ResultSet rs) throws SQLException {
+        if(rs.getString("participant_ids")==null) return java.util.Set.of(rs.getLong("approver_id"));
+        try { return java.util.Set.copyOf(java.util.Arrays.asList(json.readValue(rs.getString("participant_ids"),Long[].class))); }
+        catch(JsonProcessingException failure) { throw new IllegalStateException("审批人快照无效",failure); }
     }
 
     private static TaskView view(ResultSet rs) throws SQLException {
         return new TaskView(rs.getString("id"), rs.getString("application_id"), rs.getString("application_number"),
                 rs.getString("title"), rs.getString("role_code"), rs.getInt("sequence_no"), rs.getString("status"), rs.getLong("version"),
                 rs.getString("application_status"), rs.getLong("application_version"), instant(rs, "activated_at"),
-                instant(rs, "completed_at"), rs.getString("comment"),rs.getString("application_type"));
+                instant(rs, "completed_at"), rs.getString("comment"),rs.getString("application_type"),rs.getString("decision_mode"));
     }
 
     private static Instant instant(ResultSet rs, String name) throws SQLException {

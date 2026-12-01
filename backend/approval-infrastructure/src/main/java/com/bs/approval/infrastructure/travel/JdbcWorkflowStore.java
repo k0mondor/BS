@@ -45,8 +45,8 @@ public class JdbcWorkflowStore implements WorkflowStore {
         return jdbc.query(DETAIL_COLUMNS + """
                 WHERE a.id=? AND a.application_type='TRAVEL' AND (a.owner_id=? OR
                 (a.status<>'DRAFT' AND EXISTS (SELECT 1 FROM approval_task t
-                WHERE t.application_id=a.id AND t.approver_id=?)))
-                """, (rs, row) -> JdbcTravelStore.detail(rs), id, userId, userId).stream().findFirst();
+                WHERE t.application_id=a.id AND (t.approver_id=? OR EXISTS(SELECT 1 FROM approval_vote v WHERE v.task_id=t.id AND v.user_id=?)))))
+                """, (rs, row) -> JdbcTravelStore.detail(rs), id, userId, userId,userId).stream().findFirst();
     }
 
     @Override
@@ -165,13 +165,22 @@ public class JdbcWorkflowStore implements WorkflowStore {
                 selected.set(i, replacements.getFirst());
             }
         }
+        var groups=new java.util.HashMap<String,Group>();
+        jdbc.query("SELECT role_code,decision_mode,participant_ids FROM fixed_rule_group WHERE rule_version=? FOR SHARE",(rs,row)-> {
+            try { groups.put(rs.getString(1),new Group(rs.getString(2),java.util.Arrays.asList(json.readValue(rs.getString(3),Long[].class)))); }
+            catch(JsonProcessingException failure) { throw new IllegalStateException("多人审批配置无效",failure); }
+            return 0;
+        },rule.id());
+        var allPeople=new TreeSet<Long>(selected);
+        for(String role:roles) if(groups.containsKey(role)) allPeople.addAll(groups.get(role).people());
+        if(allPeople.contains(ownerId)) throw conflict("审批组包含申请人，禁止自审");
         // 同类授权记录按用户 ID 排序共享锁定，直到提交事务结束。
         var people = new java.util.HashMap<Long, Person>();
         var grantedRoles = new java.util.HashMap<Long, List<String>>();
-        for (long id : new TreeSet<>(selected)) {
+        for (long id : allPeople) {
             var rows = jdbc.query("""
-                    SELECT id,display_name,status FROM user_account WHERE id=? FOR SHARE
-                    """, (rs, row) -> new Person(rs.getString(2), rs.getString(3)), id);
+                    SELECT id,display_name,status,department_id FROM user_account WHERE id=? FOR SHARE
+                    """, (rs, row) -> new Person(rs.getString(2), rs.getString(3),rs.getObject(4,Long.class)), id);
             if (rows.isEmpty() || !"ACTIVE".equals(rows.getFirst().status())) throw conflict("审批人已停用或不存在");
             people.put(id, rows.getFirst());
             grantedRoles.put(id, jdbc.queryForList("""
@@ -184,7 +193,17 @@ public class JdbcWorkflowStore implements WorkflowStore {
             long id = selected.get(i);
             // 替代人也必须拥有该节点的有效岗位；重复人员的不同岗位节点保留，不自动合并。
             if (!grantedRoles.get(id).contains(roles.get(i))) throw conflict("审批人缺少有效岗位授权");
-            nodes.add(new Node(i + 1, roles.get(i), Long.toString(id), people.get(id).name(), substituted.get(i)));
+            String role=roles.get(i);
+            var group=groups.get(role);
+            var members=new java.util.LinkedHashSet<Long>(); members.add(id);
+            if(group!=null) members.addAll(group.people());
+            if(group!=null && (members.size()<2 || members.size()>10)) throw conflict("多人节点必须包含 2–10 名不同审批人");
+            for(long member:members) {
+                if(!grantedRoles.get(member).contains(role)) throw conflict("组成员缺少有效岗位授权");
+                if(group!=null && "DEPARTMENT_MANAGER".equals(role) && !java.util.Objects.equals(people.get(member).departmentId(),departmentId)) throw conflict("部门会签人必须属于申请部门");
+            }
+            nodes.add(new Node(i+1,role,Long.toString(id),people.get(id).name(),substituted.get(i),
+                    group==null?"SINGLE":group.mode(),members.stream().map(member->new Member(Long.toString(member),people.get(member).name())).toList()));
         }
         return new Route(Long.toString(rule.id()), rule.threshold(), List.copyOf(nodes));
     }
@@ -218,23 +237,27 @@ public class JdbcWorkflowStore implements WorkflowStore {
             String taskId = UUID.randomUUID().toString();
             if (node.sequence() == 1) firstTask = taskId;
             jdbc.update("""
-                    INSERT INTO approval_task(id,application_id,sequence_no,role_code,approver_id,status,activated_at)
-                    VALUES (?,?,?,?,?,?,CASE WHEN ?=1 THEN UTC_TIMESTAMP(6) ELSE NULL END)
+                    INSERT INTO approval_task(id,application_id,sequence_no,role_code,approver_id,status,activated_at,decision_mode,participant_ids)
+                    VALUES (?,?,?,?,?,?,CASE WHEN ?=1 THEN UTC_TIMESTAMP(6) ELSE NULL END,?,?)
                     """, taskId, id, node.sequence(), node.roleCode(), Long.parseLong(node.approverId()),
-                    node.sequence() == 1 ? "PENDING" : "WAITING", node.sequence());
+                    node.sequence() == 1 ? "PENDING" : "WAITING", node.sequence(),node.decisionMode(),
+                    serialize(node.participants().stream().map(member->Long.parseLong(member.id())).toList()));
+            if(!"SINGLE".equals(node.decisionMode())) for(var member:node.participants()) {
+                jdbc.update("INSERT INTO approval_vote(task_id,user_id) VALUES (?,?)",taskId,Long.parseLong(member.id()));
+            }
         }
         jdbc.update("""
                 INSERT INTO approval_history(application_id,actor_id,actor_name,action,after_status,application_version)
                 VALUES (?,?,?,'SUBMITTED','IN_REVIEW',?)
                 """, id, owner, ownerName, version + 1);
-        long firstApprover = Long.parseLong(route.nodes().getFirst().approverId());
-        jdbc.update("""
+        var recipients=route.nodes().getFirst().participants().stream().map(Member::id).toList();
+        for(String recipient:recipients) jdbc.update("""
                 INSERT INTO user_notification(id,recipient_id,application_id,event_type,event_key) VALUES (?,?,?,'TASK_ASSIGNED',?)
-                """, UUID.randomUUID().toString(), firstApprover, id, firstTask);
+                """,UUID.randomUUID().toString(),Long.parseLong(recipient),id,firstTask);
         jdbc.update("""
                 INSERT INTO business_outbox(id,application_id,event_type,payload_json) VALUES (?,?,?,?)
-                """, UUID.randomUUID().toString(), id, eventType, serialize(Map.of("schemaVersion", 1, "applicationId", id,
-                        "firstTaskId", firstTask, "recipientId", Long.toString(firstApprover))));
+                """,UUID.randomUUID().toString(),id,eventType,serialize(Map.of("schemaVersion",1,"applicationId",id,
+                        "firstTaskId",firstTask,"recipientId",route.nodes().getFirst().approverId(),"recipients",recipients)));
         return new Submitted(id, version + 1, "IN_REVIEW", firstTask, route.nodes().size());
     }
 
@@ -262,5 +285,6 @@ public class JdbcWorkflowStore implements WorkflowStore {
 
     private static TravelFailure conflict(String message) { return new TravelFailure(TravelFailure.Kind.CONFLICT, message); }
     private record Rule(long id, long threshold, Long finance, Long leader) {}
-    private record Person(String name, String status) {}
+    private record Person(String name, String status, Long departmentId) {}
+    private record Group(String mode,List<Long> people) {}
 }

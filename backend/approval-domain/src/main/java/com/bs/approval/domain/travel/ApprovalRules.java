@@ -15,7 +15,7 @@ public final class ApprovalRules {
     public static ApprovalStore.Task requireCurrent(ApprovalStore.Application application,
             List<ApprovalStore.Task> tasks, String taskId, long actorId, long expectedTaskVersion) {
         var current = tasks.stream().filter(task -> task.id().equals(taskId)).findFirst().orElseThrow(() -> conflict("任务不存在"));
-        if (current.approverId() != actorId || application.ownerId() == actorId) {
+        if (!current.participants().contains(actorId) || application.ownerId() == actorId) {
             throw new TravelFailure(TravelFailure.Kind.FORBIDDEN, "只能办理分配给自己的任务且禁止自审");
         }
         if (!"PENDING".equals(current.status()) || current.version() != expectedTaskVersion) throw conflict("任务已变化或尚未激活");

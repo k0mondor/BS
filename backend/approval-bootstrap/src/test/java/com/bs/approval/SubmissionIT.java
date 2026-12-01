@@ -84,6 +84,10 @@ class SubmissionIT {
 
     @BeforeEach
     void resetIsolatedDatabaseAndPrivateTestFiles() throws Exception {
+        jdbc.update("DELETE FROM approval_vote");
+        jdbc.update("DELETE FROM fixed_rule_audit");
+        jdbc.update("DELETE FROM fixed_rule_group");
+        jdbc.update("UPDATE current_travel_rule SET version_id=1 WHERE id=1");
         for (String table : List.of("approval_operation", "submission_idempotency", "user_notification", "business_outbox", "approval_history",
                 "approval_task", "submission_snapshot", "application_attachment", "approval_application",
                 "department_confirmation_audit", "login_session", "travel_approver_substitute")) {

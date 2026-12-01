@@ -18,8 +18,10 @@ import org.springframework.transaction.annotation.Transactional;
 public class ApprovalCommands {
     private final TravelAccess access;
     private final ApprovalStore store;
+    private final com.bs.approval.domain.travel.GroupStore groups;
 
-    public ApprovalCommands(TravelAccess access, ApprovalStore store) {
+    public ApprovalCommands(TravelAccess access, ApprovalStore store,com.bs.approval.domain.travel.GroupStore groups) {
+        this.groups=groups;
         this.access = access;
         this.store = store;
     }
@@ -47,12 +49,24 @@ public class ApprovalCommands {
         var next = action == Action.APPROVE ? tasks.stream().filter(task -> task.sequence() > current.sequence()).findFirst()
                 : java.util.Optional.<ApprovalStore.Task>empty();
         if (next.isPresent() && (candidate.isEmpty() || !candidate.get().equals(next.get())
-                || next.get().approverId() == application.ownerId())) throw ApprovalRules.conflict("下一节点分配已变化或存在自审");
+                || next.get().participants().contains(application.ownerId()))) throw ApprovalRules.conflict("下一节点分配已变化或存在自审");
 
+        var outcome=groups.vote(current,actor.id(),action,normalized);
+        if(!outcome.completed()) {
+            store.bumpPending(current);
+            store.changeApplication(application,"IN_REVIEW");
+            var partial=new ApprovalStore.Result(UUID.randomUUID().toString(),application.id(),applicationVersion+1,"IN_REVIEW",taskId,taskVersion+1,null);
+            store.history(application,taskId,actor.id(),actor.displayName(),action,normalized,"IN_REVIEW");
+            store.notify(application.ownerId(),application.id(),"VOTE_RECORDED",partial.operationId());
+            store.event(action,partial,List.of(Long.toString(application.ownerId())));
+            store.complete(actor.id(),action,key,partial);
+            return partial;
+        }
         store.finishTask(current, actor.id(), action, normalized);
         String status;
         if (action == Action.REJECT) {
             store.cancelUnfinished(application.id());
+            groups.cancelPending(application.id());
             status = "REJECTED";
         } else if (next.isPresent()) {
             store.activate(next.get());
@@ -66,9 +80,10 @@ public class ApprovalCommands {
         store.history(application, taskId, actor.id(), actor.displayName(), action, normalized, status);
         String eventType = "IN_REVIEW".equals(status) ? "STEP_APPROVED" : "APPLICATION_" + status;
         store.notify(application.ownerId(), application.id(), eventType, result.operationId());
-        if (next.isPresent()) store.notify(next.get().approverId(), application.id(), "TASK_ASSIGNED", next.get().id());
-        var recipients = next.isPresent() ? List.of(Long.toString(application.ownerId()), Long.toString(next.get().approverId()))
-                : List.of(Long.toString(application.ownerId()));
+        var recipients=new java.util.ArrayList<String>(); recipients.add(Long.toString(application.ownerId()));
+        if(next.isPresent()) for(long member:new java.util.TreeSet<>(next.get().participants())) {
+            store.notify(member,application.id(),"TASK_ASSIGNED",next.get().id()); recipients.add(Long.toString(member));
+        }
         store.event(action, result, recipients);
         store.complete(actor.id(), action, key, result);
         return result;
@@ -89,12 +104,16 @@ public class ApprovalCommands {
         var current = tasks.stream().filter(task -> "PENDING".equals(task.status())).toList();
         if (current.size() != 1) throw ApprovalRules.conflict("当前审批节点状态异常");
         store.cancelUnfinished(id);
+        groups.cancelPending(id);
         store.changeApplication(application, "WITHDRAWN");
         var result = new ApprovalStore.Result(UUID.randomUUID().toString(), id, version + 1, "WITHDRAWN", null, null, null);
         store.history(application, null, actor.id(), actor.displayName(), Action.WITHDRAW, normalized, "WITHDRAWN");
         store.notify(actor.id(), id, "APPLICATION_WITHDRAWN", result.operationId());
-        store.notify(current.getFirst().approverId(), id, "APPLICATION_WITHDRAWN", result.operationId());
-        store.event(Action.WITHDRAW, result, List.of(Long.toString(actor.id()), Long.toString(current.getFirst().approverId())));
+        var recipients=new java.util.ArrayList<String>(); recipients.add(Long.toString(actor.id()));
+        for(long member:new java.util.TreeSet<>(current.getFirst().participants())) {
+            store.notify(member,id,"APPLICATION_WITHDRAWN",result.operationId()); recipients.add(Long.toString(member));
+        }
+        store.event(Action.WITHDRAW,result,recipients);
         store.complete(actor.id(), Action.WITHDRAW, key, result);
         return result;
     }

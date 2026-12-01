@@ -46,7 +46,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/auth/csrf").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/departments").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/register").permitAll()
-                        .requestMatchers("/api/v1/admin/users/**").hasRole("SYSTEM_ADMIN")
+                        .requestMatchers("/api/v1/admin/fixed-approval-policy", "/api/v1/admin/users/**").hasRole("SYSTEM_ADMIN")
                         .requestMatchers("/api/v1/applications/travel", "/api/v1/applications/travel/**").authenticated()
                         .requestMatchers("/api/v1/applications/purchase", "/api/v1/applications/purchase/**",
                                 "/api/v1/applications/reimbursement", "/api/v1/applications/reimbursement/**",

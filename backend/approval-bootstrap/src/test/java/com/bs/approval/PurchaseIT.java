@@ -47,6 +47,10 @@ class PurchaseIT {
     @Autowired com.fasterxml.jackson.databind.ObjectMapper json;
     String employee,manager,finance,leader,admin;
     @BeforeEach void reset() {
+        jdbc.update("DELETE FROM approval_vote");
+        jdbc.update("DELETE FROM fixed_rule_audit");
+        jdbc.update("DELETE FROM fixed_rule_group");
+        jdbc.update("UPDATE current_travel_rule SET version_id=1 WHERE id=1");
         for(String table:List.of("approval_operation","submission_idempotency","user_notification","business_outbox","approval_history","approval_task","submission_snapshot","application_attachment","business_document","approval_application","department_confirmation_audit","login_session","travel_approver_substitute")) jdbc.update("DELETE FROM "+table);
         jdbc.update("UPDATE travel_rule_version SET finance_user_id=NULL,leader_user_id=NULL");
         jdbc.update("UPDATE department SET manager_user_id=NULL,status='ACTIVE'"); jdbc.update("DELETE FROM user_role"); jdbc.update("DELETE FROM user_account");

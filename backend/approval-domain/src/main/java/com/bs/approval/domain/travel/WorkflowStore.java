@@ -26,7 +26,13 @@ public interface WorkflowStore {
     void complete(long ownerId, String key, Submitted result);
     Optional<Snapshot> snapshot(String applicationId);
 
-    record Node(int sequence, String roleCode, String approverId, String approverName, boolean substituted) {}
+    record Member(String id,String name) {}
+    record Node(int sequence, String roleCode, String approverId, String approverName, boolean substituted,
+                String decisionMode,List<Member> participants) {
+        public Node(int sequence,String roleCode,String approverId,String approverName,boolean substituted) {
+            this(sequence,roleCode,approverId,approverName,substituted,"SINGLE",List.of(new Member(approverId,approverName)));
+        }
+    }
     record Route(String ruleVersion, long thresholdCents, List<Node> nodes) {}
     record Submitted(String applicationId, long version, String status, String firstTaskId, int nodeCount) {}
     record Snapshot(String applicationId, String ruleVersion, String businessJson, String routeJson, String sha256) {}
