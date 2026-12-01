@@ -1,3 +1,0 @@
-CREATE INDEX idx_application_owner_submitted ON approval_application(owner_id,submitted_at,application_type,status);
-CREATE INDEX idx_application_department_submitted ON approval_application(department_id,submitted_at,application_type,status);
-CREATE INDEX idx_application_owner_created ON approval_application(owner_id,created_at);

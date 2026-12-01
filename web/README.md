@@ -1,6 +1,6 @@
 # 网页前端
 
-React + TypeScript + Vite，不使用 UI 组件库。现有可登录的查询统计页，默认个人申请与待办，负责人可切换部门汇总。业务填写页面后续开发。接口、统计口径和权限见 [查询统计与图表实现](../docs/查询统计与图表实现.md)。
+React + TypeScript + Vite，不使用 UI 组件库。当前仅初始化工程，不包含业务页面；启动后显示空白页面是预期结果。
 
 ## 开发
 
@@ -27,12 +27,12 @@ npm run preview
 
 - `index.html`：网页入口，包含 React 挂载节点。
 - `src/main.tsx`：把 React 应用挂载到网页。
-- `src/App.tsx`：登录与页面内存会话。
-- `src/pages/StatisticsPage.tsx`：查询统计、筛选、分页与历史。
-- `src/components/StatisticsCharts.tsx`：状态、金额、提交趋势及精确格式化。
-- `src/services/api.ts`：真实接口与 CSRF 登录。
+- `src/App.tsx`：应用根组件，暂不渲染内容。
+- `src/pages/`：业务页面，暂为空。
+- `src/components/`：共享组件，暂为空。
+- `src/services/`：后续接口调用，暂为空。
 - `src/types/`：共享类型，暂为空。
-- `src/styles/global.css`：简洁界面、响应式与状态样式。
+- `src/styles/global.css`：保留为空，后续确定视觉后编写。
 - `public/`：不经模块处理的静态文件。
 - `vite.config.ts`：React 插件、开发端口和 API 代理。
 - `tsconfig*.json`：浏览器代码与 Node 配置文件各自的 TypeScript 检查规则。

@@ -46,7 +46,6 @@ public class ApiErrors {
     @ExceptionHandler(AuthFailure.class)
     public ResponseEntity<?> unauthorized() { return error(401,"UNAUTHORIZED","账号凭据无效或会话已失效"); }
     @ExceptionHandler({MethodArgumentNotValidException.class,IllegalArgumentException.class,
-            org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class,
             org.springframework.http.converter.HttpMessageNotReadableException.class})
     public ResponseEntity<?> badRequest() { return error(400,"INVALID_REQUEST","请求字段不符合要求"); }
     public static ResponseEntity<?> error(int status,String code,String message) {
