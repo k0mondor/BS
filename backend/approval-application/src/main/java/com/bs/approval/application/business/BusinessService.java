@@ -21,7 +21,9 @@ public class BusinessService {
     private final BusinessStore store;
     private final WorkflowStore workflow;
     private final PrivateFiles files;
-    public BusinessService(TravelAccess access,BusinessStore store,WorkflowStore workflow,PrivateFiles files) {
+    private final ReceiptStore receipts;
+    public BusinessService(TravelAccess access,BusinessStore store,WorkflowStore workflow,PrivateFiles files,ReceiptStore receipts) {
+        this.receipts=receipts;
         this.access=access; this.store=store; this.workflow=workflow; this.files=files;
     }
     @Transactional public View create(String session,String username,Type type,BusinessDraft draft) {
@@ -71,6 +73,8 @@ public class BusinessService {
         var draft=store.detail(id,type).draft(); draft.validateSubmission();
         var route=workflow.resolveBusinessRoute(actor.id(),actor.departmentId(),draft.totalCents(),draft instanceof PurchaseDraft p && p.overBudget());
         String department=workflow.departmentName(actor.departmentId());
+        var identities=draft instanceof ReimbursementDraft reimbursement?ReceiptFingerprints.of(reimbursement,workflow.attachments(id)):List.<ReceiptStore.Identity>of();
+        receipts.lock(identities);
         var locked=store.lockOwned(id,actor.id()); requireType(locked,type); editable(locked,version);
         // 所有正文或附件写入都增加同一个申请版本，锁后复核即保证前读正文仍然有效。
         String linked=source(draft,actor.id());
@@ -80,7 +84,9 @@ public class BusinessService {
             byte[] bytes=files.read(file.id());
             if(bytes.length!=file.sizeBytes() || !Digests.sha256(bytes).equals(file.sha256())) throw new StorageFailure(new IllegalStateException("附件校验失败"));
         }
+        if(draft instanceof ReimbursementDraft) receipts.record(id,actor.id(),identities);
         var body=new java.util.LinkedHashMap<String,Object>();
+        body.put("receiptWarningCount",draft instanceof ReimbursementDraft?receipts.count(id):0);
         body.put("applicationId",id); body.put("number",locked.number()); body.put("applicationType",type.name());
         body.put("originalApplicationId",locked.originalApplicationId());
         body.put("submittedVersion",version+1); body.put("draft",draft); body.put("totalCents",draft.totalCents());

@@ -86,6 +86,9 @@ class ApprovalIT {
 
     @BeforeEach
     void resetOnlyIsolatedTestDatabase() {
+        jdbc.update("DELETE FROM receipt_warning");
+        jdbc.update("DELETE FROM receipt_fingerprint");
+        jdbc.update("DELETE FROM receipt_identity");
         jdbc.update("DELETE FROM task_reminder");
         jdbc.update("DELETE FROM task_delegation");
         jdbc.update("DELETE FROM task_delegation_request");

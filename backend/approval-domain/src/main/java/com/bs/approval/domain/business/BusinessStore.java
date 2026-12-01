@@ -10,6 +10,7 @@ public interface BusinessStore {
             String title,Long totalCents,Instant createdAt,Instant updatedAt,Instant submittedAt,Instant endedAt,String originalApplicationId) {}
     record Detail(Header application,BusinessDraft draft) {}
     Optional<Header> accessible(String id,long actor);
+    java.util.Set<String> accessibleIds(List<String> ids,long actor);
     Header lockOwned(String id,long owner);
     Detail detail(String id,Type type);
     void create(String id,Type type,long owner,long department,BusinessDraft draft);

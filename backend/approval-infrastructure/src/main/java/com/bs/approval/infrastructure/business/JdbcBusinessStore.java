@@ -31,6 +31,13 @@ public class JdbcBusinessStore implements BusinessStore {
         return jdbc.query("SELECT * FROM approval_application WHERE id=? AND owner_id=? FOR UPDATE",
                 (rs,row)->header(rs),id,owner).stream().findFirst().orElseThrow(JdbcBusinessStore::notFound);
     }
+    @Override public java.util.Set<String> accessibleIds(List<String> ids,long actor) {
+        if(ids.isEmpty()) return java.util.Set.of();
+        if(ids.size()>101) throw new IllegalArgumentException("授权检查数量超过限制");
+        var args=new java.util.ArrayList<Object>(ids); args.add(actor); args.add(actor); args.add(actor); args.add(actor);
+        String markers=String.join(",",java.util.Collections.nCopies(ids.size(),"?"));
+        return java.util.Set.copyOf(jdbc.queryForList("SELECT a.id FROM approval_application a WHERE a.id IN ("+markers+") AND (a.owner_id=? OR (a.status<>'DRAFT' AND EXISTS (SELECT 1 FROM approval_task t WHERE t.application_id=a.id AND (t.approver_id=? OR EXISTS(SELECT 1 FROM approval_vote v WHERE v.task_id=t.id AND v.user_id=?) OR EXISTS(SELECT 1 FROM task_delegation d WHERE d.task_id=t.id AND d.from_user_id=?)))))",String.class,args.toArray()));
+    }
     @Override public Detail detail(String id,Type type) {
         return jdbc.query("""
                 SELECT a.*,d.body_json FROM approval_application a JOIN business_document d ON d.application_id=a.id
