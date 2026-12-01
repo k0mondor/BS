@@ -23,17 +23,20 @@ public class AttachmentService {
     private final TravelAccess access;
     private final WorkflowStore workflow;
     private final PrivateFiles files;
+    private final com.bs.approval.domain.business.BusinessStore applications;
     private final long maxFileBytes;
     private final int maxCount;
     private final long maxTotalBytes;
 
     public AttachmentService(TravelAccess access, WorkflowStore workflow, PrivateFiles files,
+            com.bs.approval.domain.business.BusinessStore applications,
             @Value("${approval.files.max-file-bytes:10485760}") long maxFileBytes,
             @Value("${approval.files.max-count:20}") int maxCount,
             @Value("${approval.files.max-total-bytes:52428800}") long maxTotalBytes) {
         if (maxFileBytes < 1 || maxFileBytes > Integer.MAX_VALUE || maxCount < 1 || maxTotalBytes < maxFileBytes) {
             throw new IllegalArgumentException("附件限额配置无效");
         }
+        this.applications = applications;
         this.access = access;
         this.workflow = workflow;
         this.files = files;
@@ -47,8 +50,8 @@ public class AttachmentService {
             String name, String type, byte[] content) {
         UploadRules.validate(name, type, content, maxFileBytes);
         var actor = access.writer(session, username);
-        var draft = workflow.lockOwned(applicationId, actor.id());
-        TravelAccess.requireEditable(draft, version);
+        var draft = applications.lockOwned(applicationId, actor.id());
+        com.bs.approval.application.business.BusinessService.editable(draft, version);
         var existing = workflow.attachments(applicationId);
         long total = existing.stream().mapToLong(Attachment::sizeBytes).sum();
         if (existing.size() >= maxCount || content.length > maxTotalBytes - total) {
@@ -75,7 +78,7 @@ public class AttachmentService {
     @Transactional
     public long remove(String session, String username, String applicationId, String attachmentId, long version) {
         var actor = access.writer(session, username);
-        TravelAccess.requireEditable(workflow.lockOwned(applicationId, actor.id()), version);
+        com.bs.approval.application.business.BusinessService.editable(applications.lockOwned(applicationId, actor.id()), version);
         var attachment = workflow.attachment(attachmentId).orElseThrow(AttachmentService::notFound);
         if (!applicationId.equals(attachment.applicationId())) throw notFound();
         workflow.removeAttachment(attachmentId);
@@ -87,7 +90,7 @@ public class AttachmentService {
     @Transactional(readOnly = true)
     public List<Attachment> list(String session, String username, String applicationId) {
         var actor = access.reader(session, username);
-        access.readable(applicationId, actor.id());
+        applications.accessible(applicationId, actor.id()).orElseThrow(AttachmentService::notFound);
         return workflow.attachments(applicationId);
     }
 
@@ -95,7 +98,7 @@ public class AttachmentService {
     public Download download(String session, String username, String attachmentId) {
         var actor = access.reader(session, username);
         var attachment = workflow.attachment(attachmentId).orElseThrow(AttachmentService::notFound);
-        access.readable(attachment.applicationId(), actor.id());
+        applications.accessible(attachment.applicationId(), actor.id()).orElseThrow(AttachmentService::notFound);
         byte[] bytes = files.read(attachmentId);
         if (bytes.length != attachment.sizeBytes() || !Digests.sha256(bytes).equals(attachment.sha256())) {
             throw new StorageFailure(new IllegalStateException("附件内容校验失败"));

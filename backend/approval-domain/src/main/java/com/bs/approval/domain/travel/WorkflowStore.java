@@ -18,6 +18,9 @@ public interface WorkflowStore {
 
     Optional<Submitted> claim(long ownerId, String key, String payloadHash, String applicationId);
     Route resolveRoute(long ownerId, long departmentId, long budgetCents);
+    Route resolveBusinessRoute(long ownerId,long departmentId,long totalCents,boolean overBudget);
+    Submitted submitPrepared(long ownerId,long departmentId,String ownerName,String applicationId,
+            long version,Route route,Object business,String eventType);
     Submitted submit(long ownerId, long departmentId, String ownerName, String departmentName,
             TravelStore.Detail draft, Route route, List<Attachment> attachments);
     void complete(long ownerId, String key, Submitted result);

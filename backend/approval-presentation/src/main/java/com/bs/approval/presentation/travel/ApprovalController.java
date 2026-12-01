@@ -48,13 +48,13 @@ public class ApprovalController {
         return decide(actor, id, key, request, ApprovalStore.Action.REJECT);
     }
 
-    @PostMapping("/api/v1/applications/travel/{id}/withdraw")
+    @PostMapping({"/api/v1/applications/travel/{id}/withdraw", "/api/v1/applications/{id}/withdraw"})
     public ApiResponse<ApprovalStore.Result> withdraw(Authentication actor, @PathVariable String id,
             @RequestHeader("Idempotency-Key") String key, @Valid @RequestBody WithdrawRequest request) {
         return ok(service.withdraw(session(actor), actor.getName(), id, request.expectedVersion(), request.comment(), key));
     }
 
-    @GetMapping("/api/v1/applications/travel/{id}/history")
+    @GetMapping({"/api/v1/applications/travel/{id}/history", "/api/v1/applications/{id}/history"})
     public ApiResponse<ApprovalService.Page<ApprovalStore.History>> history(Authentication actor, @PathVariable String id,
             @RequestParam(defaultValue = "1") int page, @RequestParam(defaultValue = "20") int size) {
         return ok(service.history(session(actor), actor.getName(), id, page, size));

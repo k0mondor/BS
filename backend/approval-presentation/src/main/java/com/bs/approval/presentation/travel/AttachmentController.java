@@ -30,7 +30,7 @@ public class AttachmentController {
 
     public AttachmentController(AttachmentService service) { this.service = service; }
 
-    @PostMapping(value = "/api/v1/applications/travel/{id}/attachments", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PostMapping(value = {"/api/v1/applications/travel/{id}/attachments", "/api/v1/applications/{id}/attachments"}, consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<ApiResponse<AttachmentService.Uploaded>> upload(Authentication actor, @PathVariable String id,
             @RequestParam long expectedVersion, @RequestPart("file") MultipartFile file) {
         try {
@@ -39,12 +39,12 @@ public class AttachmentController {
         } catch (IOException failure) { throw new StorageFailure(failure); }
     }
 
-    @GetMapping("/api/v1/applications/travel/{id}/attachments")
+    @GetMapping({"/api/v1/applications/travel/{id}/attachments", "/api/v1/applications/{id}/attachments"})
     public ApiResponse<List<Attachment>> list(Authentication actor, @PathVariable String id) {
         return ok(service.list(session(actor), actor.getName(), id));
     }
 
-    @DeleteMapping("/api/v1/applications/travel/{id}/attachments/{attachmentId}")
+    @DeleteMapping({"/api/v1/applications/travel/{id}/attachments/{attachmentId}", "/api/v1/applications/{id}/attachments/{attachmentId}"})
     public ApiResponse<VersionResponse> remove(Authentication actor, @PathVariable String id,
             @PathVariable String attachmentId, @RequestParam long expectedVersion) {
         return ok(new VersionResponse(service.remove(session(actor), actor.getName(), id, attachmentId, expectedVersion)));

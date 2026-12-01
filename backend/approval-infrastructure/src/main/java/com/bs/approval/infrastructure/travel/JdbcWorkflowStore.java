@@ -127,6 +127,14 @@ public class JdbcWorkflowStore implements WorkflowStore {
 
     @Override
     public Route resolveRoute(long ownerId, long departmentId, long budgetCents) {
+        return resolve(ownerId,departmentId,budgetCents,false,false);
+    }
+
+    @Override public Route resolveBusinessRoute(long ownerId,long departmentId,long totalCents,boolean overBudget) {
+        return resolve(ownerId,departmentId,totalCents,true,overBudget);
+    }
+
+    private Route resolve(long ownerId,long departmentId,long budgetCents,boolean financeRequired,boolean overBudget) {
         var rule = jdbc.query("""
                 SELECT v.id,v.threshold_cents,v.finance_user_id,v.leader_user_id FROM current_travel_rule c
                 JOIN travel_rule_version v ON v.id=c.version_id WHERE c.id=1 FOR SHARE
@@ -136,10 +144,11 @@ public class JdbcWorkflowStore implements WorkflowStore {
         var roles = new ArrayList<String>(List.of("DEPARTMENT_MANAGER"));
         var selected = new ArrayList<Long>();
         selected.add(manager);
-        if (budgetCents >= rule.threshold()) {
-            roles.addAll(List.of("FINANCE_APPROVER", "COMPANY_LEADER"));
-            selected.add(rule.finance());
-            selected.add(rule.leader());
+        if (financeRequired || budgetCents >= rule.threshold()) {
+            roles.add("FINANCE_APPROVER"); selected.add(rule.finance());
+        }
+        if (overBudget || budgetCents >= rule.threshold()) {
+            roles.add("COMPANY_LEADER"); selected.add(rule.leader());
         }
         var substituted = new ArrayList<Boolean>();
         for (int i = 0; i < selected.size(); i++) {
@@ -183,15 +192,20 @@ public class JdbcWorkflowStore implements WorkflowStore {
     @Override
     public Submitted submit(long owner, long departmentId, String ownerName, String departmentName,
             TravelStore.Detail draft, Route route, List<Attachment> attachments) {
-        String id = draft.id();
+        var business = Map.of("applicationId", draft.id(), "number", draft.number(), "submittedVersion", draft.version() + 1,
+                "draft", draft.draft(), "owner", Map.of("id", Long.toString(owner), "displayName", ownerName),
+                "department", Map.of("id", Long.toString(departmentId), "name", departmentName),
+                "attachments", attachments, "durationDays", draft.draft().durationDays());
+        return submitPrepared(owner,departmentId,ownerName,draft.id(),draft.version(),route,business,"TRAVEL_SUBMITTED");
+    }
+
+    @Override public Submitted submitPrepared(long owner,long departmentId,String ownerName,String id,
+            long version,Route route,Object body,String eventType) {
         if (jdbc.update("""
                 UPDATE approval_application SET status='IN_REVIEW',department_id=?,version=version+1,
                 submitted_at=UTC_TIMESTAMP(6),updated_at=UTC_TIMESTAMP(6) WHERE id=? AND status='DRAFT' AND version=?
-                """, departmentId, id, draft.version()) != 1) throw conflict("草稿版本或状态已变化");
-        String business = serialize(Map.of("applicationId", id, "number", draft.number(), "submittedVersion", draft.version() + 1,
-                "draft", draft.draft(), "owner", Map.of("id", Long.toString(owner), "displayName", ownerName),
-                "department", Map.of("id", Long.toString(departmentId), "name", departmentName),
-                "attachments", attachments, "durationDays", draft.draft().durationDays()));
+                """,departmentId,id,version)!=1) throw conflict("草稿版本或状态已变化");
+        String business=serialize(body);
         String routeJson = serialize(route);
         String hash = Digests.sha256((business + "\n" + routeJson).getBytes(StandardCharsets.UTF_8));
         jdbc.update("""
@@ -211,16 +225,16 @@ public class JdbcWorkflowStore implements WorkflowStore {
         jdbc.update("""
                 INSERT INTO approval_history(application_id,actor_id,actor_name,action,after_status,application_version)
                 VALUES (?,?,?,'SUBMITTED','IN_REVIEW',?)
-                """, id, owner, ownerName, draft.version() + 1);
+                """, id, owner, ownerName, version + 1);
         long firstApprover = Long.parseLong(route.nodes().getFirst().approverId());
         jdbc.update("""
                 INSERT INTO user_notification(id,recipient_id,application_id,event_type,event_key) VALUES (?,?,?,'TASK_ASSIGNED',?)
                 """, UUID.randomUUID().toString(), firstApprover, id, firstTask);
         jdbc.update("""
-                INSERT INTO business_outbox(id,application_id,event_type,payload_json) VALUES (?,?,'TRAVEL_SUBMITTED',?)
-                """, UUID.randomUUID().toString(), id, serialize(Map.of("schemaVersion", 1, "applicationId", id,
+                INSERT INTO business_outbox(id,application_id,event_type,payload_json) VALUES (?,?,?,?)
+                """, UUID.randomUUID().toString(), id, eventType, serialize(Map.of("schemaVersion", 1, "applicationId", id,
                         "firstTaskId", firstTask, "recipientId", Long.toString(firstApprover))));
-        return new Submitted(id, draft.version() + 1, "IN_REVIEW", firstTask, route.nodes().size());
+        return new Submitted(id, version + 1, "IN_REVIEW", firstTask, route.nodes().size());
     }
 
     @Override

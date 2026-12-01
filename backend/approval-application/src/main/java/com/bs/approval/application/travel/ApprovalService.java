@@ -15,8 +15,10 @@ public class ApprovalService {
     private final ApprovalCommands commands;
     private final ApprovalStore store;
     private final TravelAccess access;
+    private final com.bs.approval.domain.business.BusinessStore applications;
 
-    public ApprovalService(ApprovalCommands commands, ApprovalStore store, TravelAccess access) {
+    public ApprovalService(ApprovalCommands commands, ApprovalStore store, TravelAccess access, com.bs.approval.domain.business.BusinessStore applications) {
+        this.applications = applications;
         this.commands = commands;
         this.store = store;
         this.access = access;
@@ -48,7 +50,7 @@ public class ApprovalService {
     @Transactional(readOnly = true)
     public Page<ApprovalStore.History> history(String session, String username, String id, int page, int size) {
         validatePage(page, size);
-        access.readable(id, access.reader(session, username).id());
+        applications.accessible(id, access.reader(session, username).id()).orElseThrow(() -> new TravelFailure(TravelFailure.Kind.NOT_FOUND,"申请不存在"));
         return page(store.history(id, (page - 1) * size, size + 1), page, size);
     }
 

@@ -12,11 +12,11 @@ public interface ApprovalStore {
             String taskId, Long taskVersion, String nextTaskId) {}
     record TaskView(String id, String applicationId, String number, String title, String roleCode, int sequence,
             String status, long version, String applicationStatus, long applicationVersion,
-            Instant activatedAt, Instant completedAt, String comment) {}
+            Instant activatedAt, Instant completedAt, String comment, String applicationType) {}
     record History(String id, String taskId, String actorId, String actorName, String action, String comment,
             String afterStatus, Long applicationVersion, Instant createdAt) {}
     record Notification(String id, String applicationId, String number, String title,
-            String eventType, Instant createdAt, Instant readAt) {}
+            String eventType, Instant createdAt, Instant readAt, String applicationType) {}
 
     Optional<Task> assignedTask(String taskId, long actorId);
     boolean ownedApplication(String applicationId, long actorId);

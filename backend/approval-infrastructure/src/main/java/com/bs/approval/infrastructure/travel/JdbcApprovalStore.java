@@ -24,7 +24,7 @@ import org.springframework.stereotype.Repository;
 public class JdbcApprovalStore implements ApprovalStore {
     private static final String TASK_COLUMNS = "id,application_id,sequence_no,role_code,approver_id,status,version";
     private static final String TASK_VIEW = """
-            SELECT t.*,a.application_number,a.title,a.status AS application_status,a.version AS application_version
+            SELECT t.*,a.application_type,a.application_number,a.title,a.status AS application_status,a.version AS application_version
             FROM approval_task t JOIN approval_application a ON a.id=t.application_id
             """;
     private final JdbcTemplate jdbc;
@@ -188,12 +188,12 @@ public class JdbcApprovalStore implements ApprovalStore {
     public List<Notification> notifications(long recipientId, boolean unreadOnly, int offset, int limit) {
         String filter = unreadOnly ? " AND n.read_at IS NULL" : "";
         return jdbc.query("""
-                SELECT n.id,n.application_id,a.application_number,a.title,n.event_type,n.created_at,n.read_at
+                SELECT n.id,n.application_id,a.application_number,a.title,n.event_type,n.created_at,n.read_at,a.application_type
                 FROM user_notification n JOIN approval_application a ON a.id=n.application_id
                 WHERE n.recipient_id=?
                 """ + filter + " ORDER BY n.created_at DESC,n.id DESC LIMIT ? OFFSET ?",
                 (rs, row) -> new Notification(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4),
-                rs.getString(5), instant(rs, "created_at"), instant(rs, "read_at")), recipientId, limit, offset);
+                rs.getString(5), instant(rs, "created_at"), instant(rs, "read_at"),rs.getString("application_type")), recipientId, limit, offset);
     }
 
     @Override
@@ -218,7 +218,7 @@ public class JdbcApprovalStore implements ApprovalStore {
         return new TaskView(rs.getString("id"), rs.getString("application_id"), rs.getString("application_number"),
                 rs.getString("title"), rs.getString("role_code"), rs.getInt("sequence_no"), rs.getString("status"), rs.getLong("version"),
                 rs.getString("application_status"), rs.getLong("application_version"), instant(rs, "activated_at"),
-                instant(rs, "completed_at"), rs.getString("comment"));
+                instant(rs, "completed_at"), rs.getString("comment"),rs.getString("application_type"));
     }
 
     private static Instant instant(ResultSet rs, String name) throws SQLException {
