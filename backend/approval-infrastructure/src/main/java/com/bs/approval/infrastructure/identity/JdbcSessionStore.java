@@ -25,7 +25,15 @@ public class JdbcSessionStore implements SessionStore {
             WHERE s.session_id=? AND u.username=? AND s.revoked_at IS NULL
             AND s.expires_at>CURRENT_TIMESTAMP(6) AND s.auth_version=u.auth_version AND u.status<>'DISABLED'
             """ + (lock ? " FOR SHARE" : ""), String.class,id,username);
-        return rows.isEmpty() ? Optional.empty() : users.findByUsername(rows.getFirst());
+        if (rows.isEmpty()) return Optional.empty();
+        if (lock) {
+            // 管理写入期间固定当前角色关系；后续撤权更新须在同一事务增加 auth_version。
+            jdbc.queryForList("""
+                SELECT ur.role_id FROM user_role ur JOIN user_account u ON u.id=ur.user_id
+                JOIN `role` r ON r.id=ur.role_id WHERE u.username=? FOR SHARE
+                """, Long.class, username);
+        }
+        return users.findByUsername(rows.getFirst());
     }
 
     public Optional<SessionOwner> lockByRefreshHash(String hash) {

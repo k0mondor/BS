@@ -30,6 +30,150 @@ class MySqlIdentityIT {
     @Autowired com.fasterxml.jackson.databind.ObjectMapper json;
     @Autowired com.bs.approval.application.identity.AuthService auth;
     @Autowired org.springframework.security.oauth2.jwt.JwtEncoder encoder;
+    @Autowired com.bs.approval.application.identity.RegistrationService registrations;
+
+    @Test
+    void concurrentConfirmationCreatesOneAuditAndRemovedAdminRoleIsRejected() throws Exception {
+        initializer.initialize("Demo-test-password-123");
+        long rd = jdbc.queryForObject("SELECT id FROM department WHERE code='RD'", Long.class);
+        long userId = Long.parseLong(registrations.register("confirm.race", "confirm@example.invalid",
+                "并发确认", "New-test-password-123", rd));
+        auth.login("demo.admin", "Demo-test-password-123");
+        String sessionId = jdbc.queryForObject("SELECT session_id FROM login_session", String.class);
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var gate = new java.util.concurrent.CountDownLatch(1);
+            java.util.concurrent.Callable<Boolean> attempt = () -> {
+                gate.await();
+                try {
+                    registrations.confirm(sessionId, "demo.admin", userId, rd, "已核实");
+                    return true;
+                } catch (com.bs.approval.domain.identity.IdentityFailure conflict) {
+                    assertEquals(com.bs.approval.domain.identity.IdentityFailure.Kind.CONFLICT, conflict.kind());
+                    return false;
+                }
+            };
+            var first = pool.submit(attempt);
+            var second = pool.submit(attempt);
+            gate.countDown();
+            assertNotEquals(first.get(15, java.util.concurrent.TimeUnit.SECONDS),
+                    second.get(15, java.util.concurrent.TimeUnit.SECONDS));
+        }
+        assertEquals(1L, count("department_confirmation_audit"));
+        assertEquals(1, users.findByUsername("confirm.race").orElseThrow().authVersion());
+        jdbc.update("DELETE FROM user_role WHERE role_id=(SELECT id FROM `role` WHERE role_code='SYSTEM_ADMIN')");
+        var denied = assertThrows(com.bs.approval.domain.identity.IdentityFailure.class,
+                () -> registrations.pending(sessionId, "demo.admin", 1, 20));
+        assertEquals(com.bs.approval.domain.identity.IdentityFailure.Kind.FORBIDDEN, denied.kind());
+    }
+
+    @Test
+    // csrf() 测试辅助器会替换过滤器内的令牌仓库；真实 Cookie 流程使用全新的应用上下文。
+    @org.springframework.test.annotation.DirtiesContext(methodMode = org.springframework.test.annotation.DirtiesContext.MethodMode.BEFORE_METHOD)
+    void registrationRequiresRealCsrfCookieAndMatchingHeader() throws Exception {
+        long rd = jdbc.queryForObject("SELECT id FROM department WHERE code='RD'", Long.class);
+        String body = json.writeValueAsString(java.util.Map.of("username", "csrf.user", "email", "csrf@example.invalid",
+                "displayName", "测试", "password", "New-test-password-123", "requestedDepartmentId", Long.toString(rd)));
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/auth/register")
+                .contentType("application/json").content(body))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isForbidden());
+        var response = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/v1/auth/csrf"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andReturn().getResponse();
+        var csrf = json.readTree(response.getContentAsString()).path("data");
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/auth/register")
+                .cookie(response.getCookies()).header(csrf.path("headerName").asText(), csrf.path("token").asText())
+                .contentType("application/json").content(body))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isCreated());
+        assertEquals(1L, count("user_account"));
+    }
+
+    @Test
+    void registrationAndAdminConfirmationAreTransactionalAndRevokeOldSession() throws Exception {
+        initializer.initialize("Demo-test-password-123");
+        long rd = jdbc.queryForObject("SELECT id FROM department WHERE code='RD'", Long.class);
+        var request = java.util.Map.of("username", "new.employee", "email", "New.Employee@Example.invalid",
+                "displayName", "新员工", "password", "New-test-password-123", "requestedDepartmentId", Long.toString(rd));
+        var created = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/auth/register")
+                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+                .contentType("application/json").content(json.writeValueAsString(request)))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isCreated()).andReturn();
+        String id = json.readTree(created.getResponse().getContentAsString()).path("data").path("id").asText();
+        var pending = users.findByUsername("new.employee").orElseThrow();
+        assertEquals(AccountStatus.PENDING_DEPARTMENT, pending.status());
+        assertNull(pending.departmentId());
+        assertEquals(java.util.Set.of("EMPLOYEE"), pending.roleCodes());
+        assertEquals("new.employee@example.invalid", pending.emailNormalized());
+        var pendingLogin = auth.login("new.employee", "New-test-password-123");
+        var employeeLogin = auth.login("demo.employee", "Demo-test-password-123");
+        var confirmation = json.writeValueAsString(java.util.Map.of("departmentId", Long.toString(rd), "reason", "已核实部门"));
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/admin/users/" + id + "/confirm-department")
+                .header("Authorization", "Bearer " + employeeLogin.accessToken())
+                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+                .contentType("application/json").content(confirmation))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isForbidden());
+        var admin = auth.login("demo.admin", "Demo-test-password-123");
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/v1/admin/users/pending")
+                .header("Authorization", "Bearer " + admin.accessToken()))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.data.items[0].id").value(id));
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/admin/users/" + id + "/confirm-department")
+                .header("Authorization", "Bearer " + admin.accessToken())
+                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+                .contentType("application/json").content(confirmation))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk());
+        var confirmed = users.findByUsername("new.employee").orElseThrow();
+        assertEquals(AccountStatus.ACTIVE, confirmed.status());
+        assertEquals(1, confirmed.authVersion());
+        assertEquals(1L, count("department_confirmation_audit"));
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/v1/me")
+                .header("Authorization", "Bearer " + pendingLogin.accessToken()))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isUnauthorized());
+        assertThrows(com.bs.approval.domain.identity.AuthFailure.class, () -> auth.refresh(pendingLogin.refreshToken()));
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/admin/users/" + id + "/confirm-department")
+                .header("Authorization", "Bearer " + admin.accessToken())
+                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+                .contentType("application/json").content(confirmation))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isConflict());
+        assertEquals(1L, count("department_confirmation_audit"));
+    }
+
+    @Test
+    void duplicateInvalidAndConcurrentRegistrationCannotCreatePartialOrPrivilegedAccounts() throws Exception {
+        long rd = jdbc.queryForObject("SELECT id FROM department WHERE code='RD'", Long.class);
+        registrations.register("same.user", "Same@Example.invalid", "测试", "New-test-password-123", rd);
+        assertThrows(com.bs.approval.domain.identity.IdentityFailure.class,
+                () -> registrations.register("SAME.USER", "other@example.invalid", "测试", "New-test-password-123", rd));
+        assertThrows(com.bs.approval.domain.identity.IdentityFailure.class,
+                () -> registrations.register("other.user", "same@example.invalid", "测试", "New-test-password-123", rd));
+        assertThrows(com.bs.approval.domain.identity.IdentityFailure.class,
+                () -> registrations.register("bad.user", "bad@example.invalid", "测试", "New-test-password-123", 999999));
+        jdbc.update("UPDATE department SET status='DISABLED' WHERE id=?", rd);
+        assertThrows(com.bs.approval.domain.identity.IdentityFailure.class,
+                () -> registrations.register("bad.user", "bad@example.invalid", "测试", "New-test-password-123", rd));
+        jdbc.update("UPDATE department SET status='ACTIVE' WHERE id=?", rd);
+        assertThrows(IllegalArgumentException.class,
+                () -> registrations.register("bad.user", "bad@example.invalid", "测试", "short", rd));
+        assertEquals(1L, count("user_account"));
+        assertEquals(1L, count("user_role"));
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var gate = new java.util.concurrent.CountDownLatch(1);
+            java.util.concurrent.Callable<Boolean> attempt = () -> {
+                gate.await();
+                try { registrations.register("race.user", "race@example.invalid", "测试", "New-test-password-123", rd); return true; }
+                catch (com.bs.approval.domain.identity.IdentityFailure conflict) {
+                    assertEquals(com.bs.approval.domain.identity.IdentityFailure.Kind.CONFLICT, conflict.kind());
+                    return false;
+                }
+            };
+            var first = pool.submit(attempt);
+            var second = pool.submit(attempt);
+            gate.countDown();
+            assertNotEquals(first.get(15, java.util.concurrent.TimeUnit.SECONDS),
+                    second.get(15, java.util.concurrent.TimeUnit.SECONDS));
+        }
+        assertEquals(2L, count("user_account"));
+        assertEquals(2L, count("user_role"));
+    }
 
     @Test
     void invalidJwtOriginAndRefreshCookieAreRejected() throws Exception {
@@ -133,6 +277,7 @@ class MySqlIdentityIT {
 
     @BeforeEach
     void resetOnlyIsolatedTestDatabase() {
+        jdbc.update("DELETE FROM department_confirmation_audit");
         jdbc.update("DELETE FROM login_session");
         jdbc.update("UPDATE department SET manager_user_id = NULL, status = 'ACTIVE'");
         jdbc.update("DELETE FROM user_role");

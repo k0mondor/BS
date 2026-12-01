@@ -8,6 +8,16 @@ import org.springframework.web.bind.annotation.*;
 
 @RestControllerAdvice
 public class ApiErrors {
+    @ExceptionHandler(com.bs.approval.domain.identity.IdentityFailure.class)
+    public ResponseEntity<?> identityFailure(com.bs.approval.domain.identity.IdentityFailure failure) {
+        int status = switch (failure.kind()) {
+            case INVALID -> 400;
+            case CONFLICT -> 409;
+            case FORBIDDEN -> 403;
+            case NOT_FOUND -> 404;
+        };
+        return error(status, failure.kind().name(), failure.getMessage());
+    }
     @ExceptionHandler(org.springframework.dao.DataAccessException.class)
     public ResponseEntity<?> dependencyFailure() { return error(503,"DEPENDENCY_UNAVAILABLE","数据库暂不可用，请稍后重试"); }
     @ExceptionHandler(AuthFailure.class)

@@ -23,6 +23,8 @@ java -jar approval-bootstrap/target/approval-bootstrap-0.1.0-SNAPSHOT.jar
 
 第一批用户与组织基础实现及本地初始化方式见 [第一批后端实现](docs/第一批后端实现.md)。
 
+注册、管理员待确认列表和部门确认见 [第三批后端实现](docs/第三批后端实现.md)。写接口需 CSRF，管理接口需管理员 Bearer 令牌。
+
 另开终端启动前端：
 
 ```powershell
