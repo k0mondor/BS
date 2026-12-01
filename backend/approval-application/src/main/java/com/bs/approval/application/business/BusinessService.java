@@ -82,6 +82,7 @@ public class BusinessService {
         }
         var body=new java.util.LinkedHashMap<String,Object>();
         body.put("applicationId",id); body.put("number",locked.number()); body.put("applicationType",type.name());
+        body.put("originalApplicationId",locked.originalApplicationId());
         body.put("submittedVersion",version+1); body.put("draft",draft); body.put("totalCents",draft.totalCents());
         body.put("lineAmountsCents",lineAmounts(draft)); body.put("linkedApplicationSnapshot",linked);
         body.put("owner",Map.of("id",Long.toString(actor.id()),"displayName",actor.displayName()));

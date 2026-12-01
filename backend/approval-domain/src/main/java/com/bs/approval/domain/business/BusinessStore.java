@@ -7,7 +7,7 @@ import java.util.Optional;
 public interface BusinessStore {
     enum Type { PURCHASE, REIMBURSEMENT }
     record Header(String id,String type,String number,String status,long version,long ownerId,long departmentId,
-            String title,Long totalCents,Instant createdAt,Instant updatedAt,Instant submittedAt,Instant endedAt) {}
+            String title,Long totalCents,Instant createdAt,Instant updatedAt,Instant submittedAt,Instant endedAt,String originalApplicationId) {}
     record Detail(Header application,BusinessDraft draft) {}
     Optional<Header> accessible(String id,long actor);
     Header lockOwned(String id,long owner);

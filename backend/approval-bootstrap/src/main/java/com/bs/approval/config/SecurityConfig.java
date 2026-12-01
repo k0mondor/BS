@@ -51,7 +51,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/applications/purchase", "/api/v1/applications/purchase/**",
                                 "/api/v1/applications/reimbursement", "/api/v1/applications/reimbursement/**",
                                 "/api/v1/applications/*/attachments", "/api/v1/applications/*/attachments/*",
-                                "/api/v1/applications/*/withdraw", "/api/v1/applications/*/history").authenticated()
+                                "/api/v1/applications/*/copy", "/api/v1/applications/*/withdraw", "/api/v1/applications/*/history").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/attachments/*/content").authenticated()
                         .requestMatchers("/api/v1/tasks", "/api/v1/tasks/**", "/api/v1/notifications", "/api/v1/notifications/**").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/api/v1/auth/refresh").permitAll()

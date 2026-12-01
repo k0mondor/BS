@@ -82,7 +82,7 @@ public class JdbcBusinessStore implements BusinessStore {
     private static Header header(ResultSet rs) throws SQLException {
         return new Header(rs.getString("id"),rs.getString("application_type"),rs.getString("application_number"),rs.getString("status"),
                 rs.getLong("version"),rs.getLong("owner_id"),rs.getLong("department_id"),rs.getString("title"),rs.getObject("budget_cents",Long.class),
-                instant(rs,"created_at"),instant(rs,"updated_at"),instant(rs,"submitted_at"),instant(rs,"ended_at"));
+                instant(rs,"created_at"),instant(rs,"updated_at"),instant(rs,"submitted_at"),instant(rs,"ended_at"),rs.getString("original_application_id"));
     }
     private static Instant instant(ResultSet rs,String name) throws SQLException {
         var value=rs.getObject(name,LocalDateTime.class); return value==null?null:value.toInstant(ZoneOffset.UTC);

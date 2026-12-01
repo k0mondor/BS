@@ -192,10 +192,11 @@ public class JdbcWorkflowStore implements WorkflowStore {
     @Override
     public Submitted submit(long owner, long departmentId, String ownerName, String departmentName,
             TravelStore.Detail draft, Route route, List<Attachment> attachments) {
-        var business = Map.of("applicationId", draft.id(), "number", draft.number(), "submittedVersion", draft.version() + 1,
+        var business = new java.util.LinkedHashMap<String,Object>(Map.of("applicationId", draft.id(), "number", draft.number(), "submittedVersion", draft.version() + 1,
                 "draft", draft.draft(), "owner", Map.of("id", Long.toString(owner), "displayName", ownerName),
                 "department", Map.of("id", Long.toString(departmentId), "name", departmentName),
-                "attachments", attachments, "durationDays", draft.draft().durationDays());
+                "attachments", attachments, "durationDays", draft.draft().durationDays()));
+        if (draft.originalApplicationId() != null) business.put("originalApplicationId", draft.originalApplicationId());
         return submitPrepared(owner,departmentId,ownerName,draft.id(),draft.version(),route,business,"TRAVEL_SUBMITTED");
     }
 

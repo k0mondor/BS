@@ -13,7 +13,7 @@ public interface TravelStore {
     List<Summary> listOwned(long ownerId, String status, int offset, int limit);
 
     record Detail(String id, String number, String status, long version, String departmentId,
-            TravelDraft draft, Instant createdAt, Instant updatedAt, Instant submittedAt, Instant endedAt) {}
+            TravelDraft draft, Instant createdAt, Instant updatedAt, Instant submittedAt, Instant endedAt, String originalApplicationId) {}
 
     record Summary(String id, String number, String title, String status, Long budgetCents,
             long version, Instant createdAt, Instant updatedAt) {}

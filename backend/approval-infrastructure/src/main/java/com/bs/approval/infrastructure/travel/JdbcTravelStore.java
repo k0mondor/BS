@@ -55,7 +55,7 @@ public class JdbcTravelStore implements TravelStore {
                         rs.getObject("budget_cents", Long.class), rs.getString("notes")),
                 instant(rs, "created_at"), instant(rs, "updated_at"),
                 rs.getObject("submitted_at", LocalDateTime.class) == null ? null : instant(rs, "submitted_at"),
-                rs.getObject("ended_at", LocalDateTime.class) == null ? null : instant(rs, "ended_at"));
+                rs.getObject("ended_at", LocalDateTime.class) == null ? null : instant(rs, "ended_at"), rs.getString("original_application_id"));
     }
 
     @Override
