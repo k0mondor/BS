@@ -84,7 +84,7 @@ class SubmissionIT {
 
     @BeforeEach
     void resetIsolatedDatabaseAndPrivateTestFiles() throws Exception {
-        for (String table : List.of("submission_idempotency", "user_notification", "business_outbox", "approval_history",
+        for (String table : List.of("approval_operation", "submission_idempotency", "user_notification", "business_outbox", "approval_history",
                 "approval_task", "submission_snapshot", "application_attachment", "approval_application",
                 "department_confirmation_audit", "login_session", "travel_approver_substitute")) {
             jdbc.update("DELETE FROM " + table);

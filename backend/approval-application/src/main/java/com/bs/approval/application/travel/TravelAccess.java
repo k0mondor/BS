@@ -29,12 +29,16 @@ public class TravelAccess {
     }
 
     public UserAccount writer(String sessionId, String username) {
-        var actor = sessions.current(sessionId, username, true).orElseThrow(AuthFailure::new);
+        var actor = sessionWriter(sessionId, username);
         if (actor.status() != AccountStatus.ACTIVE || actor.departmentId() == null
                 || !actor.roleCodes().contains("EMPLOYEE") || !travel.activeDepartment(actor.departmentId())) {
             throw new TravelFailure(TravelFailure.Kind.FORBIDDEN, "需要在用员工账号及已确认的有效部门");
         }
         return actor;
+    }
+
+    public UserAccount sessionWriter(String sessionId, String username) {
+        return sessions.current(sessionId, username, true).orElseThrow(AuthFailure::new);
     }
 
     public TravelStore.Detail readable(String applicationId, long userId) {
