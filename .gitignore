@@ -13,5 +13,6 @@ web/dist/
 application-local.yml
 application-local.yaml
 *.log
+**/data/attachments/
 # Word temporary lock files
 ~$*

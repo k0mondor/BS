@@ -1,8 +1,5 @@
 package com.bs.approval.application.travel;
 
-import com.bs.approval.domain.identity.AccountStatus;
-import com.bs.approval.domain.identity.AuthFailure;
-import com.bs.approval.domain.identity.SessionStore;
 import com.bs.approval.domain.identity.UserAccount;
 import com.bs.approval.domain.travel.TravelDraft;
 import com.bs.approval.domain.travel.TravelFailure;
@@ -20,11 +17,11 @@ import org.springframework.transaction.annotation.Transactional;
 public class TravelService {
     private static final Set<String> STATUSES = Set.of("DRAFT", "IN_REVIEW", "APPROVED", "REJECTED", "WITHDRAWN");
     private final TravelStore store;
-    private final SessionStore sessions;
+    private final TravelAccess access;
 
-    public TravelService(TravelStore store, SessionStore sessions) {
+    public TravelService(TravelStore store, TravelAccess access) {
         this.store = store;
-        this.sessions = sessions;
+        this.access = access;
     }
 
     @Transactional
@@ -57,7 +54,7 @@ public class TravelService {
 
     @Transactional(readOnly = true)
     public TravelStore.Detail detail(String sessionId, String username, String id) {
-        return owned(id, reader(sessionId, username).id());
+        return access.readable(id, reader(sessionId, username).id());
     }
 
     @Transactional(readOnly = true)
@@ -81,16 +78,11 @@ public class TravelService {
     }
 
     private UserAccount reader(String sessionId, String username) {
-        return sessions.current(sessionId, username, false).orElseThrow(AuthFailure::new);
+        return access.reader(sessionId, username);
     }
 
     private UserAccount writer(String sessionId, String username) {
-        var actor = sessions.current(sessionId, username, true).orElseThrow(AuthFailure::new);
-        if (actor.status() != AccountStatus.ACTIVE || actor.departmentId() == null
-                || !actor.roleCodes().contains("EMPLOYEE") || !store.activeDepartment(actor.departmentId())) {
-            throw new TravelFailure(TravelFailure.Kind.FORBIDDEN, "需要在用员工账号及已确认的有效部门");
-        }
-        return actor;
+        return access.writer(sessionId, username);
     }
 
     private static void requireDraft(TravelDraft draft) {

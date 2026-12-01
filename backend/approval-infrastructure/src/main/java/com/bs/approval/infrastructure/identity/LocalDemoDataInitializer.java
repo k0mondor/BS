@@ -36,6 +36,13 @@ public class LocalDemoDataInitializer {
         create("demo.admin", "演示管理员", rd, passwords.hash(rawPassword), "SYSTEM_ADMIN");
         jdbc.update("UPDATE department SET manager_user_id = (SELECT id FROM user_account WHERE username = ?) WHERE id = ?",
                 "demo.manager", rd);
+        // 仅空库显式演示初始化时绑定初始岗位；后续配置发布使用新版本。
+        jdbc.update("""
+                UPDATE travel_rule_version SET
+                finance_user_id=(SELECT id FROM user_account WHERE username='demo.finance'),
+                leader_user_id=(SELECT id FROM user_account WHERE username='demo.leader')
+                WHERE id=1 AND finance_user_id IS NULL AND leader_user_id IS NULL
+                """);
         return Result.CREATED;
     }
 

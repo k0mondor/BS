@@ -48,6 +48,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/register").permitAll()
                         .requestMatchers("/api/v1/admin/users/**").hasRole("SYSTEM_ADMIN")
                         .requestMatchers("/api/v1/applications/travel", "/api/v1/applications/travel/**").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/attachments/*/content").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/api/v1/auth/refresh").permitAll()
                         .requestMatchers("/api/v1/me", "/api/v1/auth/logout").authenticated()
                         .anyRequest().denyAll())

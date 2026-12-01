@@ -8,6 +8,11 @@ import org.springframework.web.bind.annotation.*;
 
 @RestControllerAdvice
 public class ApiErrors {
+    @ExceptionHandler(com.bs.approval.domain.travel.StorageFailure.class)
+    public ResponseEntity<?> storageFailure() { return error(503, "STORAGE_UNAVAILABLE", "附件存储暂不可用"); }
+
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    public ResponseEntity<?> uploadTooLarge() { return error(413, "UPLOAD_TOO_LARGE", "附件超过上传限额"); }
     @ExceptionHandler(com.bs.approval.domain.travel.TravelFailure.class)
     public ResponseEntity<?> travelFailure(com.bs.approval.domain.travel.TravelFailure failure) {
         int status = switch (failure.kind()) {

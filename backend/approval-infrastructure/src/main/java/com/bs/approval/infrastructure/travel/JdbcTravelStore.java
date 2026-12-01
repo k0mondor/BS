@@ -43,13 +43,18 @@ public class JdbcTravelStore implements TravelStore {
                 SELECT a.*,d.departure,d.destination,d.start_at,d.end_at,d.purpose,d.companions,d.transport,d.notes
                 FROM approval_application a JOIN travel_detail d ON d.application_id=a.id
                 WHERE a.id=? AND a.owner_id=? AND a.application_type='TRAVEL'
-                """, (rs, row) -> new Detail(rs.getString("id"), rs.getString("application_number"),
+                """, (rs, row) -> detail(rs), id, ownerId).stream().findFirst();
+    }
+
+    static Detail detail(ResultSet rs) throws SQLException {
+        return new Detail(rs.getString("id"), rs.getString("application_number"),
                 rs.getString("status"), rs.getLong("version"), rs.getString("department_id"),
                 new TravelDraft(rs.getString("title"), rs.getString("departure"), rs.getString("destination"),
                         rs.getObject("start_at", LocalDateTime.class), rs.getObject("end_at", LocalDateTime.class),
                         rs.getString("purpose"), rs.getString("companions"), rs.getString("transport"),
                         rs.getObject("budget_cents", Long.class), rs.getString("notes")),
-                instant(rs, "created_at"), instant(rs, "updated_at")), id, ownerId).stream().findFirst();
+                instant(rs, "created_at"), instant(rs, "updated_at"),
+                rs.getObject("submitted_at", LocalDateTime.class) == null ? null : instant(rs, "submitted_at"));
     }
 
     @Override

@@ -3,6 +3,10 @@ server:
   port: ${SERVER_PORT:8080}
 
 spring:
+  servlet:
+    multipart:
+      max-file-size: ${ATTACHMENT_MAX_FILE_SIZE:10MB}
+      max-request-size: ${ATTACHMENT_MAX_REQUEST_SIZE:11MB}
   jackson:
     deserialization:
       # 金额与版本必须是整数，禁止将 1.5 静默截断成 1。

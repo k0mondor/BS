@@ -439,6 +439,7 @@ class MySqlIdentityIT {
 
     @BeforeEach
     void resetOnlyIsolatedTestDatabase() {
+        jdbc.update("UPDATE travel_rule_version SET finance_user_id=NULL,leader_user_id=NULL");
         jdbc.update("DELETE FROM approval_application");
         jdbc.update("DELETE FROM department_confirmation_audit");
         jdbc.update("DELETE FROM login_session");
