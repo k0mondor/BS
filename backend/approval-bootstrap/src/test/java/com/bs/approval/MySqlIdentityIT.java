@@ -21,7 +21,7 @@ import org.testcontainers.utility.DockerImageName;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-@SpringBootTest(properties = {"approval.demo.enabled=false", "approval.auth.secret=YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXowMTIzNDU2Nzg="})
+@SpringBootTest(properties = {"approval.reminders.enabled=false","approval.demo.enabled=false", "approval.auth.secret=YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXowMTIzNDU2Nzg="})
 @ActiveProfiles({"mysql", "local"})
 @Testcontainers
 @org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
@@ -439,6 +439,9 @@ class MySqlIdentityIT {
 
     @BeforeEach
     void resetOnlyIsolatedTestDatabase() {
+        jdbc.update("DELETE FROM task_reminder");
+        jdbc.update("DELETE FROM task_delegation");
+        jdbc.update("DELETE FROM task_delegation_request");
         jdbc.update("DELETE FROM approval_vote");
         jdbc.update("DELETE FROM fixed_rule_audit");
         jdbc.update("DELETE FROM fixed_rule_group");

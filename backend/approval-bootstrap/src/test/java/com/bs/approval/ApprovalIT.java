@@ -45,7 +45,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest(properties = {"approval.demo.enabled=false", "approval.files.cleanup-enabled=false",
+@SpringBootTest(properties = {"approval.reminders.enabled=false","approval.demo.enabled=false", "approval.files.cleanup-enabled=false",
         "approval.auth.secret=YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXowMTIzNDU2Nzg="})
 @ActiveProfiles({"mysql", "local"})
 @AutoConfigureMockMvc
@@ -86,6 +86,9 @@ class ApprovalIT {
 
     @BeforeEach
     void resetOnlyIsolatedTestDatabase() {
+        jdbc.update("DELETE FROM task_reminder");
+        jdbc.update("DELETE FROM task_delegation");
+        jdbc.update("DELETE FROM task_delegation_request");
         jdbc.update("DELETE FROM approval_vote");
         jdbc.update("DELETE FROM fixed_rule_audit");
         jdbc.update("DELETE FROM fixed_rule_group");

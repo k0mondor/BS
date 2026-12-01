@@ -45,8 +45,8 @@ public class JdbcWorkflowStore implements WorkflowStore {
         return jdbc.query(DETAIL_COLUMNS + """
                 WHERE a.id=? AND a.application_type='TRAVEL' AND (a.owner_id=? OR
                 (a.status<>'DRAFT' AND EXISTS (SELECT 1 FROM approval_task t
-                WHERE t.application_id=a.id AND (t.approver_id=? OR EXISTS(SELECT 1 FROM approval_vote v WHERE v.task_id=t.id AND v.user_id=?)))))
-                """, (rs, row) -> JdbcTravelStore.detail(rs), id, userId, userId,userId).stream().findFirst();
+                WHERE t.application_id=a.id AND (t.approver_id=? OR EXISTS(SELECT 1 FROM approval_vote v WHERE v.task_id=t.id AND v.user_id=?) OR EXISTS(SELECT 1 FROM task_delegation d WHERE d.task_id=t.id AND d.from_user_id=?)))))
+                """, (rs, row) -> JdbcTravelStore.detail(rs), id, userId, userId,userId,userId).stream().findFirst();
     }
 
     @Override

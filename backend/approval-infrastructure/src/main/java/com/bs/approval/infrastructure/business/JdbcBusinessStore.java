@@ -24,8 +24,8 @@ public class JdbcBusinessStore implements BusinessStore {
     @Override public Optional<Header> accessible(String id,long actor) {
         return jdbc.query("""
                 SELECT a.* FROM approval_application a WHERE a.id=? AND (a.owner_id=? OR
-                (a.status<>'DRAFT' AND EXISTS(SELECT 1 FROM approval_task t WHERE t.application_id=a.id AND (t.approver_id=? OR EXISTS(SELECT 1 FROM approval_vote v WHERE v.task_id=t.id AND v.user_id=?)))))
-                """,(rs,row)->header(rs),id,actor,actor,actor).stream().findFirst();
+                (a.status<>'DRAFT' AND EXISTS(SELECT 1 FROM approval_task t WHERE t.application_id=a.id AND (t.approver_id=? OR EXISTS(SELECT 1 FROM approval_vote v WHERE v.task_id=t.id AND v.user_id=?) OR EXISTS(SELECT 1 FROM task_delegation d WHERE d.task_id=t.id AND d.from_user_id=?)))))
+                """,(rs,row)->header(rs),id,actor,actor,actor,actor).stream().findFirst();
     }
     @Override public Header lockOwned(String id,long owner) {
         return jdbc.query("SELECT * FROM approval_application WHERE id=? AND owner_id=? FOR UPDATE",

@@ -22,7 +22,7 @@ public class JdbcGroupStore implements GroupStore {
         }
         var statuses=jdbc.queryForList("SELECT status FROM approval_vote WHERE task_id=? ORDER BY user_id FOR UPDATE",String.class,task.id());
         boolean completed="ALL".equals(task.mode())
-                ? action==ApprovalStore.Action.REJECT || statuses.stream().allMatch("APPROVED"::equals)
+                ? action==ApprovalStore.Action.REJECT || statuses.stream().filter(status->!status.equals("CANCELLED")).allMatch("APPROVED"::equals)
                 : action==ApprovalStore.Action.APPROVE || statuses.stream().noneMatch("PENDING"::equals);
         if (completed) jdbc.update("UPDATE approval_vote SET status='CANCELLED',decided_at=UTC_TIMESTAMP(6) WHERE task_id=? AND status='PENDING'",task.id());
         return new Outcome(completed,action);

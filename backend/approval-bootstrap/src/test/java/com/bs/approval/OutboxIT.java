@@ -33,7 +33,7 @@ import org.testcontainers.mysql.MySQLContainer;
 import org.testcontainers.utility.DockerImageName;
 import static org.junit.jupiter.api.Assertions.*;
 
-@SpringBootTest(properties = {"approval.demo.enabled=false", "approval.files.cleanup-enabled=false",
+@SpringBootTest(properties = {"approval.reminders.enabled=false","approval.demo.enabled=false", "approval.files.cleanup-enabled=false",
         "approval.auth.secret=YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXowMTIzNDU2Nzg=",
         "approval.outbox.enabled=true", "approval.outbox.endpoint=http://127.0.0.1:1/events",
         "approval.outbox.token=test-only", "approval.outbox.allow-local-http=true",

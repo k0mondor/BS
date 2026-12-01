@@ -176,8 +176,8 @@ public class JdbcApprovalStore implements ApprovalStore {
 
     @Override
     public Optional<TaskView> taskView(String id,long actorId) {
-        return jdbc.query(TASK_VIEW+" WHERE t.id=? AND (t.approver_id=? OR EXISTS(SELECT 1 FROM approval_vote v WHERE v.task_id=t.id AND v.user_id=?))",
-                (rs,row)->view(rs),id,actorId,actorId).stream().findFirst();
+        return jdbc.query(TASK_VIEW+" WHERE t.id=? AND (t.approver_id=? OR EXISTS(SELECT 1 FROM approval_vote v WHERE v.task_id=t.id AND v.user_id=?) OR EXISTS(SELECT 1 FROM task_delegation d WHERE d.task_id=t.id AND d.from_user_id=?))",
+                (rs,row)->view(rs),id,actorId,actorId,actorId).stream().findFirst();
     }
 
     @Override
