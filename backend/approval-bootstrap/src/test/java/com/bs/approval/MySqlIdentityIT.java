@@ -21,10 +21,95 @@ import org.testcontainers.utility.DockerImageName;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-@SpringBootTest(properties = "approval.demo.enabled=false")
+@SpringBootTest(properties = {"approval.demo.enabled=false", "approval.auth.secret=YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXowMTIzNDU2Nzg="})
 @ActiveProfiles({"mysql", "local"})
 @Testcontainers
+@org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
 class MySqlIdentityIT {
+    @Autowired org.springframework.test.web.servlet.MockMvc mvc;
+    @Autowired com.fasterxml.jackson.databind.ObjectMapper json;
+    @Autowired com.bs.approval.application.identity.AuthService auth;
+    @Autowired org.springframework.security.oauth2.jwt.JwtEncoder encoder;
+
+    @Test
+    void invalidJwtOriginAndRefreshCookieAreRejected() throws Exception {
+        initializer.initialize("Demo-test-password-123");
+        var grant = auth.login("demo.employee", "Demo-test-password-123");
+        String badSignature = grant.accessToken().substring(0, grant.accessToken().lastIndexOf('.') + 1)
+                + "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/v1/me")
+                .header("Authorization", "Bearer " + badSignature))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isUnauthorized());
+        var now = java.time.Instant.now();
+        var claims = org.springframework.security.oauth2.jwt.JwtClaimsSet.builder().issuer("bs-approval")
+                .audience(java.util.List.of("wrong-audience")).subject("demo.employee").claim("sid","missing")
+                .issuedAt(now).expiresAt(now.plusSeconds(900)).build();
+        String wrongAudience = encoder.encode(org.springframework.security.oauth2.jwt.JwtEncoderParameters.from(
+                org.springframework.security.oauth2.jwt.JwsHeader.with(org.springframework.security.oauth2.jose.jws.MacAlgorithm.HS256).build(),
+                claims)).getTokenValue();
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/v1/me")
+                .header("Authorization", "Bearer " + wrongAudience))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isUnauthorized());
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/auth/refresh")
+                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf()))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isUnauthorized());
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/auth/login")
+                .header("Origin","https://untrusted.example")
+                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+                .contentType("application/json").content("{\"username\":\"demo.employee\",\"password\":\"Demo-test-password-123\"}"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isForbidden());
+    }
+
+    @Test
+    void concurrentRefreshHasOnlyOneWinner() throws Exception {
+        initializer.initialize("Demo-test-password-123");
+        var grant = auth.login("demo.employee", "Demo-test-password-123");
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var gate = new java.util.concurrent.CountDownLatch(1);
+            java.util.concurrent.Callable<Boolean> attempt = () -> {
+                gate.await();
+                try { auth.refresh(grant.refreshToken()); return true; }
+                catch (com.bs.approval.domain.identity.AuthFailure rejected) { return false; }
+            };
+            var first = pool.submit(attempt);
+            var second = pool.submit(attempt);
+            gate.countDown();
+            assertNotEquals(first.get(15, java.util.concurrent.TimeUnit.SECONDS),
+                    second.get(15, java.util.concurrent.TimeUnit.SECONDS));
+        }
+    }
+
+    @Test
+    void loginRefreshLogoutAndDisabledAccount() throws Exception {
+        initializer.initialize("Demo-test-password-123");
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/auth/login")
+                .contentType("application/json").content("{\"username\":\"demo.employee\",\"password\":\"Demo-test-password-123\"}"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isForbidden());
+        var result = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/auth/login")
+                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+                .contentType("application/json").content("{\"username\":\"demo.employee\",\"password\":\"Demo-test-password-123\"}"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk()).andReturn();
+        String token = json.readTree(result.getResponse().getContentAsString()).path("data").path("accessToken").asText();
+        assertTrue(result.getResponse().getHeader("Set-Cookie").contains("HttpOnly"));
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/v1/me")
+                .header("Authorization", "Bearer " + token))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.data.username").value("demo.employee"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.data.passwordHash").doesNotExist());
+        var grant = auth.login("demo.employee", "Demo-test-password-123");
+        auth.refresh(grant.refreshToken());
+        assertThrows(com.bs.approval.domain.identity.AuthFailure.class, () -> auth.refresh(grant.refreshToken()));
+        assertThrows(com.bs.approval.domain.identity.AuthFailure.class, () -> auth.login("demo.employee", "wrong-password"));
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/auth/logout")
+                .header("Authorization", "Bearer " + token)
+                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf()))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk());
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/v1/me")
+                .header("Authorization", "Bearer " + token))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isUnauthorized());
+        jdbc.update("UPDATE user_account SET status='DISABLED' WHERE username='demo.employee'");
+        assertThrows(com.bs.approval.domain.identity.AuthFailure.class, () -> auth.login("demo.employee", "Demo-test-password-123"));
+    }
     // 独立容器，无宿主机数据卷，不使用用户的 bs_approval 数据库。
     @Container
     static final MySQLContainer MYSQL = new MySQLContainer(DockerImageName.parse(
@@ -48,6 +133,7 @@ class MySqlIdentityIT {
 
     @BeforeEach
     void resetOnlyIsolatedTestDatabase() {
+        jdbc.update("DELETE FROM login_session");
         jdbc.update("UPDATE department SET manager_user_id = NULL, status = 'ACTIVE'");
         jdbc.update("DELETE FROM user_role");
         jdbc.update("DELETE FROM user_account");

@@ -10,6 +10,7 @@
     </parent>
     <artifactId>approval-presentation</artifactId>
     <dependencies>
+        <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-security</artifactId></dependency>
         <dependency>
             <groupId>com.bs</groupId>
             <artifactId>approval-application</artifactId>

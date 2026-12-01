@@ -10,6 +10,7 @@
     </parent>
     <artifactId>approval-application</artifactId>
     <dependencies>
+        <dependency><groupId>org.springframework</groupId><artifactId>spring-tx</artifactId></dependency>
         <dependency>
             <groupId>com.bs</groupId>
             <artifactId>approval-domain</artifactId>
