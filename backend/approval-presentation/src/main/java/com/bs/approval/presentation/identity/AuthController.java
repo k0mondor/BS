@@ -19,15 +19,18 @@ import org.springframework.web.bind.annotation.*;
 public class AuthController {
     private final AuthService auth;
     private final boolean secure;
-    public AuthController(AuthService auth,@Value("${approval.auth.secure-cookie:true}") boolean secure) {
-        this.auth=auth; this.secure=secure;
+    private final com.bs.approval.domain.identity.LoginLimiter limiter;
+    public AuthController(AuthService auth, com.bs.approval.domain.identity.LoginLimiter limiter,
+            @Value("${approval.auth.secure-cookie:true}") boolean secure) {
+        this.auth=auth; this.secure=secure; this.limiter=limiter;
     }
     @GetMapping("/auth/csrf")
     public ApiResponse<Map<String,String>> csrf(CsrfToken token) {
         return ok(Map.of("token",token.getToken(),"headerName",token.getHeaderName()));
     }
     @PostMapping("/auth/login")
-    public ResponseEntity<?> login(@Valid @RequestBody LoginRequest request) {
+    public ResponseEntity<?> login(@Valid @RequestBody LoginRequest request, jakarta.servlet.http.HttpServletRequest servlet) {
+        limiter.check(request.username(), servlet.getRemoteAddr());
         return grant(auth.login(request.username(),request.password()));
     }
     @PostMapping("/auth/refresh")
@@ -55,7 +58,7 @@ public class AuthController {
                 .path("/api/v1/auth").maxAge(age).build().toString();
     }
     private <T> ApiResponse<T> ok(T value) { return ApiResponse.success(value,UUID.randomUUID().toString()); }
-    public record LoginRequest(@NotBlank @Size(max=64) String username,@NotBlank @Size(max=72) String password) {
+    public record LoginRequest(@NotBlank @Size(max=64) @Pattern(regexp="[A-Za-z0-9][A-Za-z0-9._-]{2,63}") String username,@NotBlank @Size(max=72) String password) {
         @Override public String toString() { return "LoginRequest[redacted]"; }
     }
     public record Me(String id,String username,String displayName,String departmentId,String status,Set<String> roles) {

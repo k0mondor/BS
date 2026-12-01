@@ -1,4 +1,11 @@
 spring:
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      connect-timeout: 1s
+      timeout: 1s
   # mysql 模式恢复数据源和迁移自动配置，仍关闭默认演示用户。
   autoconfigure:
     exclude:
@@ -21,6 +28,11 @@ spring:
 
 # 没有接收端时保留事件，不伪造投递成功。启用后 endpoint/token 缺失会启动失败。
 approval:
+  login-limit:
+    enabled: ${LOGIN_LIMIT_ENABLED:false}
+    account-limit: 10
+    address-limit: 50
+    window-seconds: 60
   outbox:
     enabled: ${OUTBOX_ENABLED:false}
     endpoint: ${OUTBOX_ENDPOINT:}

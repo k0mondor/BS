@@ -8,6 +8,14 @@ import org.springframework.web.bind.annotation.*;
 
 @RestControllerAdvice
 public class ApiErrors {
+    @ExceptionHandler(com.bs.approval.domain.identity.LoginLimiter.Limited.class)
+    public ResponseEntity<?> loginLimited(com.bs.approval.domain.identity.LoginLimiter.Limited failure) {
+        return ResponseEntity.status(429).header(HttpHeaders.RETRY_AFTER, Long.toString(failure.retryAfter()))
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .body(new ApiResponse<>("LOGIN_RATE_LIMITED", "登录尝试过于频繁，请稍后重试", null, UUID.randomUUID().toString()));
+    }
+    @ExceptionHandler(com.bs.approval.domain.identity.LoginLimiter.Unavailable.class)
+    public ResponseEntity<?> loginProtectionUnavailable() { return error(503, "LOGIN_PROTECTION_UNAVAILABLE", "登录保护服务暂不可用"); }
     @ExceptionHandler(com.bs.approval.domain.travel.StorageFailure.class)
     public ResponseEntity<?> storageFailure() { return error(503, "STORAGE_UNAVAILABLE", "附件存储暂不可用"); }
 

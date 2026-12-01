@@ -10,6 +10,8 @@
 
 ## 快速启动
 
+Redis 登录限流的配置、故障策略与边界见 [第八批后端实现](docs/第八批后端实现.md)。
+
 确认 `java -version` 与 `mvn -version` 都使用 Java 21，然后在项目根目录执行：
 
 ```powershell
