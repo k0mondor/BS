@@ -3,6 +3,10 @@ server:
   port: ${SERVER_PORT:8080}
 
 spring:
+  jackson:
+    deserialization:
+      # 金额与版本必须是整数，禁止将 1.5 静默截断成 1。
+      accept-float-as-int: false
   application:
     name: approval-api
   # 默认仅启动框架，不要求提供数据库密码。

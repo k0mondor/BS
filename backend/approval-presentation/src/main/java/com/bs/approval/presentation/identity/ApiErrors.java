@@ -8,6 +8,16 @@ import org.springframework.web.bind.annotation.*;
 
 @RestControllerAdvice
 public class ApiErrors {
+    @ExceptionHandler(com.bs.approval.domain.travel.TravelFailure.class)
+    public ResponseEntity<?> travelFailure(com.bs.approval.domain.travel.TravelFailure failure) {
+        int status = switch (failure.kind()) {
+            case INVALID -> 400;
+            case FORBIDDEN -> 403;
+            case NOT_FOUND -> 404;
+            case CONFLICT -> 409;
+        };
+        return error(status, failure.kind().name(), failure.getMessage());
+    }
     @ExceptionHandler(com.bs.approval.domain.identity.IdentityFailure.class)
     public ResponseEntity<?> identityFailure(com.bs.approval.domain.identity.IdentityFailure failure) {
         int status = switch (failure.kind()) {

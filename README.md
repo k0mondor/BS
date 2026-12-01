@@ -23,7 +23,9 @@ java -jar approval-bootstrap/target/approval-bootstrap-0.1.0-SNAPSHOT.jar
 
 第一批用户与组织基础实现及本地初始化方式见 [第一批后端实现](docs/第一批后端实现.md)。
 
-注册、管理员待确认列表和部门确认见 [第三批后端实现](docs/第三批后端实现.md)。写接口需 CSRF，管理接口需管理员 Bearer 令牌。
+注册、管理员待确认列表和部门确认见 [第三批后端实现](docs/第三批后端实现.md)。Cookie 写请求需 CSRF，管理接口需管理员 Bearer 令牌；显式 Bearer 请求的 CSRF 策略见第四批说明。
+
+差旅草稿、本人查询、版本控制与测试见 [第四批后端实现](docs/第四批后端实现.md)。后续技术方向见 [技术深化路线](docs/技术深化路线.md)。
 
 另开终端启动前端：
 

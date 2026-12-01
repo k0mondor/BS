@@ -31,6 +31,168 @@ class MySqlIdentityIT {
     @Autowired com.bs.approval.application.identity.AuthService auth;
     @Autowired org.springframework.security.oauth2.jwt.JwtEncoder encoder;
     @Autowired com.bs.approval.application.identity.RegistrationService registrations;
+    @Autowired com.bs.approval.application.travel.TravelService travel;
+
+    private String loginSession(String username) {
+        auth.login(username, "Demo-test-password-123");
+        return jdbc.queryForObject("""
+                SELECT s.session_id FROM login_session s JOIN user_account u ON u.id=s.user_id
+                WHERE u.username=?
+                """, String.class, username);
+    }
+
+    private com.bs.approval.domain.travel.TravelDraft draft(String title) {
+        return new com.bs.approval.domain.travel.TravelDraft(title, "上海", "北京",
+                java.time.LocalDateTime.of(2026, 12, 2, 23, 0),
+                java.time.LocalDateTime.of(2026, 12, 3, 1, 0),
+                "客户拜访", null, "高铁", 12345L, null);
+    }
+
+    @Test
+    void travelCrudValidatesOwnershipVersionStatusAndCascadingDeletion() {
+        initializer.initialize("Demo-test-password-123");
+        String employee = loginSession("demo.employee");
+        String admin = loginSession("demo.admin");
+        var created = travel.create(employee, "demo.employee", draft("  差旅测试  "));
+        assertEquals("差旅测试", created.draft().title());
+        assertEquals(2L, created.draft().durationDays());
+        assertEquals(0L, created.version());
+        var forbidden = assertThrows(com.bs.approval.domain.travel.TravelFailure.class,
+                () -> travel.detail(admin, "demo.admin", created.id()));
+        assertEquals(com.bs.approval.domain.travel.TravelFailure.Kind.NOT_FOUND, forbidden.kind());
+        assertThrows(com.bs.approval.domain.travel.TravelFailure.class,
+                () -> travel.update(admin, "demo.admin", created.id(), 0, draft("越权")));
+        assertThrows(com.bs.approval.domain.travel.TravelFailure.class,
+                () -> travel.delete(admin, "demo.admin", created.id(), 0));
+        var updated = travel.update(employee, "demo.employee", created.id(), 0, draft("更新"));
+        assertEquals(1L, updated.version());
+        assertThrows(com.bs.approval.domain.travel.TravelFailure.class,
+                () -> travel.update(employee, "demo.employee", created.id(), 0, draft("旧版本")));
+        assertThrows(com.bs.approval.domain.travel.TravelFailure.class,
+                () -> travel.delete(employee, "demo.employee", created.id(), 0));
+        jdbc.update("UPDATE approval_application SET status='IN_REVIEW' WHERE id=?", created.id());
+        assertThrows(com.bs.approval.domain.travel.TravelFailure.class,
+                () -> travel.update(employee, "demo.employee", created.id(), 1, draft("非草稿")));
+        assertThrows(com.bs.approval.domain.travel.TravelFailure.class,
+                () -> travel.delete(employee, "demo.employee", created.id(), 1));
+        jdbc.update("UPDATE approval_application SET status='DRAFT' WHERE id=?", created.id());
+        travel.delete(employee, "demo.employee", created.id(), 1);
+        assertEquals(0L, count("approval_application"));
+        assertEquals(0L, count("travel_detail"));
+    }
+
+    @Test
+    void travelConcurrentUpdatesHaveOneWinnerAndDetailFailureRollsBackMainRow() throws Exception {
+        initializer.initialize("Demo-test-password-123");
+        String session = loginSession("demo.employee");
+        String id = travel.create(session, "demo.employee", draft("原始")).id();
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var gate = new java.util.concurrent.CountDownLatch(1);
+            java.util.concurrent.Callable<Boolean> attempt = () -> {
+                gate.await();
+                try {
+                    travel.update(session, "demo.employee", id, 0, draft("并发保存"));
+                    return true;
+                } catch (com.bs.approval.domain.travel.TravelFailure conflict) {
+                    assertEquals(com.bs.approval.domain.travel.TravelFailure.Kind.CONFLICT, conflict.kind());
+                    return false;
+                }
+            };
+            var first = pool.submit(attempt);
+            var second = pool.submit(attempt);
+            gate.countDown();
+            assertNotEquals(first.get(15, java.util.concurrent.TimeUnit.SECONDS),
+                    second.get(15, java.util.concurrent.TimeUnit.SECONDS));
+        }
+        assertEquals(1L, travel.detail(session, "demo.employee", id).version());
+        // 在真实数据库注入明细写入故障，确认之前已更新的主表也会回滚。
+        jdbc.execute("ALTER TABLE travel_detail ADD CONSTRAINT ck_test_detail_failure CHECK (notes IS NULL OR notes <> 'FAIL')");
+        try {
+            var failedDraft = new com.bs.approval.domain.travel.TravelDraft("不应保存", null, null,
+                    null, null, null, null, null, 0L, "FAIL");
+            assertThrows(org.springframework.dao.DataAccessException.class,
+                    () -> travel.update(session, "demo.employee", id, 1, failedDraft));
+            assertThrows(org.springframework.dao.DataAccessException.class,
+                    () -> travel.create(session, "demo.employee", failedDraft));
+            var unchanged = travel.detail(session, "demo.employee", id);
+            assertEquals(1L, unchanged.version());
+            assertEquals("并发保存", unchanged.draft().title());
+            assertEquals(1L, count("approval_application"));
+            assertEquals(1L, count("travel_detail"));
+        } finally {
+            jdbc.execute("ALTER TABLE travel_detail DROP CHECK ck_test_detail_failure");
+        }
+    }
+
+    @Test
+    void travelPaginationUsesOwnerIndexesAndActiveAccountRules() {
+        initializer.initialize("Demo-test-password-123");
+        String employee = loginSession("demo.employee");
+        String admin = loginSession("demo.admin");
+        for (int i = 0; i < 4; i++) travel.create(employee, "demo.employee", draft("草稿" + i));
+        travel.create(admin, "demo.admin", draft("管理员自己的草稿"));
+        var first = travel.list(employee, "demo.employee", "DRAFT", 1, 2);
+        var second = travel.list(employee, "demo.employee", "DRAFT", 2, 2);
+        assertTrue(first.hasNext());
+        assertFalse(second.hasNext());
+        assertEquals(2, first.items().size());
+        assertEquals(2, second.items().size());
+        assertTrue(java.util.Collections.disjoint(first.items(), second.items()));
+        assertEquals(4, travel.list(employee, "demo.employee", null, 1, 100).items().size());
+        assertThrows(com.bs.approval.domain.travel.TravelFailure.class,
+                () -> travel.list(employee, "demo.employee", "UNKNOWN", 1, 20));
+        long owner = users.findByUsername("demo.employee").orElseThrow().id();
+        // 小样本优化器可能合理选择全表扫描；强制候选索引验证其能满足排序且无 filesort。
+        for (String index : java.util.List.of("idx_application_owner_updated", "idx_application_owner_status_updated")) {
+            String filter = index.contains("status") ? " AND status='DRAFT'" : "";
+            var plan = jdbc.queryForMap("EXPLAIN SELECT id,updated_at FROM approval_application FORCE INDEX ("
+                    + index + ") WHERE owner_id=?" + filter + " ORDER BY updated_at DESC,id DESC LIMIT 20", owner);
+            assertEquals(index, plan.get("key"));
+            assertFalse(String.valueOf(plan.get("Extra")).contains("filesort"));
+        }
+        long rd = users.findByUsername("demo.employee").orElseThrow().departmentId();
+        jdbc.update("UPDATE department SET status='DISABLED' WHERE id=?", rd);
+        assertThrows(com.bs.approval.domain.travel.TravelFailure.class,
+                () -> travel.create(employee, "demo.employee", draft("部门停用")));
+        jdbc.update("UPDATE department SET status='ACTIVE' WHERE id=?", rd);
+        registrations.register("pending.travel", "pending.travel@example.invalid", "待确认", "Demo-test-password-123", rd);
+        String pending = loginSession("pending.travel");
+        assertThrows(com.bs.approval.domain.travel.TravelFailure.class,
+                () -> travel.create(pending, "pending.travel", draft("待确认")));
+    }
+
+    @Test
+    void travelHttpRejectsMissingAuthCsrfInvalidMoneyDatesAndMissingVersion() throws Exception {
+        initializer.initialize("Demo-test-password-123");
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/v1/applications/travel"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isUnauthorized());
+        String token = auth.login("demo.employee", "Demo-test-password-123").accessToken();
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/applications/travel")
+                .contentType("application/json").content("{}"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isForbidden());
+        var created = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/applications/travel")
+                .header("Authorization", "Bearer " + token)
+                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+                .contentType("application/json").content("{}"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isCreated())
+                .andReturn();
+        String id = json.readTree(created.getResponse().getContentAsString()).path("data").path("application").path("id").asText();
+        for (String invalid : java.util.List.of("{\"budgetCents\":-1}", "{\"budgetCents\":1.5}",
+                "{\"startAt\":\"2026-12-03T00:00:00\",\"endAt\":\"2026-12-02T00:00:00\"}",
+                "{\"title\":\"" + "a".repeat(201) + "\"}")) {
+            mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/applications/travel")
+                    .header("Authorization", "Bearer " + token)
+                    .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+                    .contentType("application/json").content(invalid))
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isBadRequest());
+        }
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/v1/applications/travel/" + id)
+                .header("Authorization", "Bearer " + token)
+                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+                .contentType("application/json").content("{\"draft\":{}}"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isBadRequest());
+        assertEquals(1L, count("approval_application"));
+    }
 
     @Test
     void concurrentConfirmationCreatesOneAuditAndRemovedAdminRoleIsRejected() throws Exception {
@@ -277,6 +439,7 @@ class MySqlIdentityIT {
 
     @BeforeEach
     void resetOnlyIsolatedTestDatabase() {
+        jdbc.update("DELETE FROM approval_application");
         jdbc.update("DELETE FROM department_confirmation_audit");
         jdbc.update("DELETE FROM login_session");
         jdbc.update("UPDATE department SET manager_user_id = NULL, status = 'ACTIVE'");
