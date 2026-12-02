@@ -8,6 +8,8 @@ import org.springframework.web.bind.annotation.*;
 
 @RestControllerAdvice
 public class ApiErrors {
+    @ExceptionHandler(com.bs.approval.domain.ocr.OcrEngine.Unavailable.class)
+    public ResponseEntity<?> ocrUnavailable() { return error(503,"OCR_UNAVAILABLE","OCR 服务尚未启用"); }
     @ExceptionHandler(com.bs.approval.domain.identity.LoginLimiter.Limited.class)
     public ResponseEntity<?> loginLimited(com.bs.approval.domain.identity.LoginLimiter.Limited failure) {
         return ResponseEntity.status(429).header(HttpHeaders.RETRY_AFTER, Long.toString(failure.retryAfter()))

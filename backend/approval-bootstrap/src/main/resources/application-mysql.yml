@@ -28,6 +28,12 @@ spring:
 
 # 没有接收端时保留事件，不伪造投递成功。启用后 endpoint/token 缺失会启动失败。
 approval:
+  ocr:
+    enabled: ${OCR_ENABLED:false}
+    endpoint: ${OCR_ENDPOINT:}
+    token: ${OCR_SERVICE_TOKEN:}
+    allow-local-http: ${OCR_ALLOW_LOCAL_HTTP:false}
+    poll-ms: 2000
   login-limit:
     enabled: ${LOGIN_LIMIT_ENABLED:false}
     account-limit: 10
